@@ -168,4 +168,29 @@ class AudioEngineTest {
         assertTrue(f.trackA.played.isEmpty())
         assertTrue(f.trackB.played.isEmpty())
     }
+
+    @Test
+    fun paused_state_does_not_play_audio() {
+        val f = Fixture()
+        f.engine.onTick(exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5).copy(isPaused = true))
+        f.engine.onTick(restState(elapsedInPhase = 0).copy(isPaused = true))
+        assertTrue(f.trackA.played.isEmpty())
+        assertTrue(f.trackB.played.isEmpty())
+    }
+
+    @Test
+    fun custom_halfway_sec_triggers_for_short_plan() {
+        val trackA = FakeTrack()
+        val trackB = FakeTrack()
+        val shortEngine = AudioEngine(trackA, trackB, halfwaySec = 100)
+
+        shortEngine.onTick(exerciseState(index = 1, elapsedInPhase = 10, totalElapsed = 99))
+        assertTrue(trackB.played.none { it == "workout_halfway" })
+
+        shortEngine.onTick(exerciseState(index = 1, elapsedInPhase = 11, totalElapsed = 100))
+        assertEquals(1, trackB.played.count { it == "workout_halfway" })
+
+        shortEngine.onTick(exerciseState(index = 2, elapsedInPhase = 12, totalElapsed = 150))
+        assertEquals(1, trackB.played.count { it == "workout_halfway" })
+    }
 }

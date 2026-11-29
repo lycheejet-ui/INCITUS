@@ -1,7 +1,11 @@
 package com.incitus.domain
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -273,5 +277,52 @@ class WorkoutEngineTest {
         e.startSession()
         clock.now = 785_000L
         assertEquals(1f, e.progress(), 0.0001f)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skip_wakes_running_flow_immediately() = runTest {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        val emitted = mutableListOf<WorkoutState>()
+
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(WorkoutPhase.PRE_START, emitted.last().phase)
+
+        clock.now = 1_000L
+        e.skip()
+        runCurrent()
+
+        assertEquals(WorkoutPhase.EXERCISE, emitted.last().phase)
+        assertEquals(0, emitted.last().currentExerciseIndex)
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skip_while_paused_at_last_segment_finishes_with_paused_cleared() = runTest {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        val emitted = mutableListOf<WorkoutState>()
+        e.startSession()
+        clock.now = 760_000L
+        e.pause()
+
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        assertEquals(WorkoutPhase.EXERCISE, emitted.last().phase)
+        assertTrue(emitted.last().isPaused)
+
+        e.skip()
+        runCurrent()
+
+        assertEquals(WorkoutPhase.FINISHED, emitted.last().phase)
+        assertFalse(emitted.last().isPaused)
+        assertTrue(e.isFinished)
+        job.cancel()
     }
 }
