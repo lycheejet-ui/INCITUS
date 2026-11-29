@@ -1,0 +1,24 @@
+# OS & Editor
+.DS_Store
+.idea/
+*.iml
+.workbuddy-ai/
+
+# Local bundled toolchain & legacy scratch folders
+.toolchain/
+backup_pictures/
+generated_animated_webp/
+
+# Android / Gradle build & local secrets
+INCITUS-Android/.gradle/
+INCITUS-Android/.kotlin/
+INCITUS-Android/build/
+INCITUS-Android/app/build/
+INCITUS-Android/dist/
+INCITUS-Android/local.properties
+INCITUS-Android/keystore/
+INCITUS-Android/keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab

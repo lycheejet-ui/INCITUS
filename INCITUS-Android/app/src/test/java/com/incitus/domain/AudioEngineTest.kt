@@ -1,0 +1,171 @@
+package com.incitus.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 双轨音频事件表单测(F18 / §9.2)。
+ * 用假 AudioTrack 记录播放序列,验证"哪一秒播哪条"。
+ */
+class AudioEngineTest {
+
+    private class FakeTrack : AudioTrack {
+        val played = mutableListOf<String>()
+        override fun play(assetName: String) {
+            played += assetName
+        }
+
+        override fun stop() = Unit
+        override fun release() = Unit
+    }
+
+    private class Fixture {
+        val trackA = FakeTrack()
+        val trackB = FakeTrack()
+        val engine = AudioEngine(trackA, trackB)
+    }
+
+    private fun exerciseState(
+        index: Int = 0,
+        elapsedInPhase: Int = 0,
+        totalElapsed: Int = 5
+    ): WorkoutState {
+        val ex = Workout.DEFAULT_EXERCISES[index]
+        return WorkoutState(
+            phase = WorkoutPhase.EXERCISE,
+            currentExercise = ex,
+            currentExerciseIndex = index,
+            elapsedInPhase = elapsedInPhase,
+            phaseDurationSec = 30,
+            totalElapsed = totalElapsed
+        )
+    }
+
+    private fun restState(
+        elapsedInPhase: Int,
+        phaseDurationSec: Int = 15,
+        totalElapsed: Int = 35 + elapsedInPhase
+    ) = WorkoutState(
+        phase = WorkoutPhase.REST,
+        currentExercise = Workout.DEFAULT_EXERCISES[0],
+        currentExerciseIndex = 0,
+        elapsedInPhase = elapsedInPhase,
+        phaseDurationSec = phaseDurationSec,
+        totalElapsed = totalElapsed
+    )
+
+    @Test
+    fun pre_start_plays_workout_start_on_track_a() {
+        val f = Fixture()
+        f.engine.onTick(
+            WorkoutState(phase = WorkoutPhase.PRE_START, elapsedInPhase = 0, phaseDurationSec = 5, totalElapsed = 0)
+        )
+        assertEquals(listOf("workout_start"), f.trackA.played)
+        assertTrue(f.trackB.played.isEmpty())
+    }
+
+    @Test
+    fun exercise_at_0s_plays_name_on_track_a() {
+        val f = Fixture()
+        f.engine.onTick(exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5))
+        assertEquals(listOf("name_jumping_jacks"), f.trackA.played)
+        assertTrue(f.trackB.played.isEmpty())
+    }
+
+    @Test
+    fun exercise_at_2s_plays_tip_on_track_b() {
+        val f = Fixture()
+        f.engine.onTick(exerciseState(index = 3, elapsedInPhase = 2, totalElapsed = 7))
+        assertTrue(f.trackA.played.isEmpty())
+        assertEquals(listOf("tip_squat_chest_press"), f.trackB.played)
+    }
+
+    @Test
+    fun rest_plays_rest_cue_then_countdown() {
+        val f = Fixture()
+        f.engine.onTick(restState(elapsedInPhase = 0))
+        f.engine.onTick(restState(elapsedInPhase = 1))
+        f.engine.onTick(restState(elapsedInPhase = 2))
+        f.engine.onTick(restState(elapsedInPhase = 12)) // 剩余 3s
+        f.engine.onTick(restState(elapsedInPhase = 13)) // 剩余 2s
+        f.engine.onTick(restState(elapsedInPhase = 14)) // 剩余 1s
+
+        assertEquals(
+            listOf("rest_1", "rest_2", "rest_3", "countdown_3", "countdown_2", "countdown_1"),
+            f.trackA.played
+        )
+    }
+
+    @Test
+    fun block_rest_also_gets_rest_cue() {
+        val f = Fixture()
+        f.engine.onTick(restState(elapsedInPhase = 0, phaseDurationSec = 30, totalElapsed = 170))
+        assertEquals(listOf("rest_1"), f.trackA.played)
+    }
+
+    @Test
+    fun finished_plays_end_and_one_cheer() {
+        val f = Fixture()
+        f.engine.onTick(
+            WorkoutState(phase = WorkoutPhase.FINISHED, elapsedInPhase = 0, phaseDurationSec = 0, totalElapsed = 785)
+        )
+        assertEquals(listOf("workout_end"), f.trackA.played)
+        assertEquals(1, f.trackB.played.size)
+        assertTrue(f.trackB.played.first().startsWith("cheer_"))
+    }
+
+    @Test
+    fun halfway_is_played_exactly_once() {
+        val f = Fixture()
+        f.engine.onTick(exerciseState(index = 11, elapsedInPhase = 27, totalElapsed = 391))
+        assertTrue(f.trackB.played.none { it == "workout_halfway" })
+
+        f.engine.onTick(exerciseState(index = 11, elapsedInPhase = 28, totalElapsed = 392))
+        assertTrue(f.trackB.played.contains("workout_halfway"))
+
+        f.engine.onTick(exerciseState(index = 11, elapsedInPhase = 29, totalElapsed = 393))
+        assertEquals(1, f.trackB.played.count { it == "workout_halfway" })
+    }
+
+    @Test
+    fun disabled_engine_plays_nothing() {
+        val f = Fixture()
+        f.engine.enabled = false
+
+        f.engine.onTick(exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5))
+        f.engine.onTick(exerciseState(index = 0, elapsedInPhase = 2, totalElapsed = 7))
+        f.engine.onTick(restState(elapsedInPhase = 12))
+        f.engine.onTick(
+            WorkoutState(phase = WorkoutPhase.FINISHED, totalElapsed = 785)
+        )
+        f.engine.announceResume()
+
+        assertTrue(f.trackA.played.isEmpty())
+        assertTrue(f.trackB.played.isEmpty())
+    }
+
+    @Test
+    fun same_tick_is_not_replayed() {
+        val f = Fixture()
+        val state = exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5)
+        f.engine.onTick(state)
+        f.engine.onTick(state)
+        assertEquals(listOf("name_jumping_jacks"), f.trackA.played)
+    }
+
+    @Test
+    fun resume_announcement_uses_track_a() {
+        val f = Fixture()
+        f.engine.announceResume()
+        assertEquals(listOf("workout_resume"), f.trackA.played)
+    }
+
+    @Test
+    fun idle_state_is_ignored() {
+        val f = Fixture()
+        f.engine.onTick(WorkoutState())
+        assertTrue(f.trackA.played.isEmpty())
+        assertTrue(f.trackB.played.isEmpty())
+    }
+}

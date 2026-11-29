@@ -1,0 +1,211 @@
+package com.incitus.domain
+
+import android.os.SystemClock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+/**
+ * 生产用单调时钟。`elapsedRealtime()` 不受系统时间修改影响,是防漂移的基础。
+ */
+object SystemMonotonicClock : MonotonicClock {
+    override fun nowMs(): Long = SystemClock.elapsedRealtime()
+}
+
+/**
+ * 计时内核(§9.1)。
+ *
+ * 设计要点:
+ *  1. 基于单调时钟累计毫秒,不使用 `System.currentTimeMillis()`,避免改时间/网络对时导致漂移。
+ *  2. 阶段切换通过预构建的 `IntArray` 秒级查找表,复杂度 O(1)。
+ *  3. 暂停时记录 `pauseStartedAtMs`,恢复时把暂停时长累加进 `pausedAccumMs`,计时连续。
+ *  4. `start()` 返回冷流,按秒边界精确唤醒,785s 结束误差 < 50ms。
+ */
+class WorkoutEngine(
+    val exercises: List<Exercise> = Workout.DEFAULT_EXERCISES,
+    private val clock: MonotonicClock = SystemMonotonicClock
+) {
+
+    companion object {
+        /** 换边动作在相位第 15s 触发 UI 闪烁 + 震动(§5.1)。 */
+        const val SIDE_SWITCH_FLASH_SEC = 15
+    }
+
+    val schedule: List<TimelineSegment> = WorkoutTiming.buildSchedule(exercises)
+    val totalDurationSec: Int = schedule.lastOrNull()?.endSec ?: 0
+
+    /** 秒 -> 片段下标,构建一次即可 O(1) 查询。 */
+    private val segmentBySecond: IntArray = buildLookupTable()
+
+    private var anchorMs = 0L
+    private var pausedAccumMs = 0L
+    private var pauseStartedAtMs: Long? = null
+
+    var isRunning: Boolean = false
+        private set
+    var isPaused: Boolean = false
+        private set
+    var isFinished: Boolean = false
+        private set
+
+    private fun buildLookupTable(): IntArray {
+        if (totalDurationSec <= 0) return IntArray(0)
+        val table = IntArray(totalDurationSec)
+        var segIndex = 0
+        for (sec in 0 until totalDurationSec) {
+            while (segIndex < schedule.lastIndex && sec >= schedule[segIndex].endSec) {
+                segIndex++
+            }
+            table[sec] = segIndex
+        }
+        return table
+    }
+
+    // ---------------------------------------------------------------- 查询
+
+    /**
+     * 纯函数:给定累计秒数返回状态。用于 UI 与单元测试。
+     */
+    fun lookup(totalElapsedSec: Int): WorkoutState {
+        if (totalElapsedSec < 0) return WorkoutState()
+
+        val lastExercise = exercises.lastOrNull() ?: Workout.DEFAULT_EXERCISES[0]
+
+        if (totalElapsedSec >= totalDurationSec) {
+            return WorkoutState(
+                phase = WorkoutPhase.FINISHED,
+                currentExercise = lastExercise,
+                currentExerciseIndex = (exercises.lastIndex).coerceAtLeast(0),
+                elapsedInPhase = 0,
+                phaseDurationSec = 0,
+                totalElapsed = totalElapsedSec,
+                currentBlock = lastExercise.blockNo
+            )
+        }
+
+        val seg = schedule[segmentBySecond[totalElapsedSec]]
+        val elapsedInPhase = totalElapsedSec - seg.startSec
+        val exercise = exercises.getOrElse(seg.exerciseIndex) { lastExercise }
+        val flashing = seg.phase == WorkoutPhase.EXERCISE &&
+            exercise.hasSideSwitch &&
+            elapsedInPhase == SIDE_SWITCH_FLASH_SEC
+
+        return WorkoutState(
+            phase = seg.phase,
+            currentExercise = exercise,
+            currentExerciseIndex = seg.exerciseIndex,
+            elapsedInPhase = elapsedInPhase,
+            phaseDurationSec = seg.durationSec,
+            totalElapsed = totalElapsedSec,
+            currentBlock = seg.blockNo,
+            sideSwitchFlashing = flashing
+        )
+    }
+
+    /** 当前时刻的实时快照(含运行/暂停标志),供通知栏使用。 */
+    fun snapshot(): WorkoutState {
+        if (!isRunning) return WorkoutState()
+        val sec = elapsedSeconds()
+        return lookup(sec).copy(isRunning = true, isPaused = isPaused)
+    }
+
+    internal fun elapsedMsNow(): Long {
+        if (!isRunning) return 0L
+        val nowMs = pauseStartedAtMs ?: clock.nowMs()
+        return (nowMs - anchorMs - pausedAccumMs).coerceAtLeast(0L)
+    }
+
+    fun elapsedSeconds(): Int = (elapsedMsNow() / 1000L).toInt()
+
+    /** 0f..1f 的总进度。 */
+    fun progress(): Float =
+        if (totalDurationSec <= 0) 0f
+        else (elapsedSeconds().toFloat() / totalDurationSec).coerceIn(0f, 1f)
+
+    // ---------------------------------------------------------------- 控制
+
+    /** 重置计时锚点并进入运行态。内部可见,便于单测直接驱动时钟。 */
+    internal fun startSession() {
+        anchorMs = clock.nowMs()
+        pausedAccumMs = 0L
+        pauseStartedAtMs = null
+        isPaused = false
+        isRunning = true
+        isFinished = false
+    }
+
+    fun pause() {
+        if (!isRunning || isPaused || isFinished) return
+        pauseStartedAtMs = clock.nowMs()
+        isPaused = true
+    }
+
+    fun resume() {
+        val pauseStart = pauseStartedAtMs ?: return
+        pausedAccumMs += (clock.nowMs() - pauseStart).coerceAtLeast(0L)
+        pauseStartedAtMs = null
+        isPaused = false
+    }
+
+    /**
+     * 跳过当前片段,直接进入下一个片段起点(动作→休息 / 休息→下一动作)。
+     *
+     * 实现方式是把计时锚点前移,使 `elapsed` 恰好等于下一段的 `startSec`,
+     * 因此暂停状态下同样成立,且不会破坏单调时钟契约。
+     */
+    fun skip() {
+        if (!isRunning || isFinished) return
+        val currentMs = elapsedMsNow()
+        val currentSec = (currentMs / 1000L).toInt()
+        if (currentSec >= totalDurationSec) return
+
+        val nextStartSec = schedule.firstOrNull { it.startSec > currentSec }?.startSec
+            ?: totalDurationSec
+        val deltaMs = nextStartSec * 1000L - currentMs
+        if (deltaMs > 0L) {
+            anchorMs -= deltaMs
+        }
+    }
+
+    fun reset() {
+        isRunning = false
+        isPaused = false
+        isFinished = false
+        anchorMs = 0L
+        pausedAccumMs = 0L
+        pauseStartedAtMs = null
+    }
+
+    /**
+     * 启动并逐秒发射状态。到 [totalDurationSec] 时发射 FINISHED 并结束。
+     */
+    fun start(): Flow<WorkoutState> = flow {
+        if (!isRunning || isFinished) startSession()
+
+        var lastEmitted: WorkoutState? = null
+        while (true) {
+            val elapsedMs = elapsedMsNow()
+            val sec = (elapsedMs / 1000L).toInt()
+            val state = lookup(sec).copy(isRunning = true, isPaused = isPaused)
+
+            if (state != lastEmitted) {
+                emit(state)
+                lastEmitted = state
+            }
+
+            if (state.phase == WorkoutPhase.FINISHED) {
+                isFinished = true
+                break
+            }
+
+            // 对齐到下一个整秒边界,避免 20Hz 轮询带来的电量浪费与累积误差
+            val sleepMs = if (isPaused) {
+                200L
+            } else {
+                val nextBoundary = ((elapsedMs / 1000L) + 1L) * 1000L
+                (nextBoundary - elapsedMs).coerceIn(16L, 1000L)
+            }
+            delay(sleepMs)
+        }
+    }
+}

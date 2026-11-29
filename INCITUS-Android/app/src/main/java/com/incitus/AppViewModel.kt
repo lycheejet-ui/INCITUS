@@ -1,0 +1,243 @@
+package com.incitus
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.incitus.data.datastore.SettingsData
+import com.incitus.data.db.WorkoutHistoryEntity
+import com.incitus.data.db.WorkoutPlanEntity
+import com.incitus.data.repo.DateFormats
+import com.incitus.domain.AudioEngine
+import com.incitus.domain.Exercise
+import com.incitus.domain.ExoAudioTrack
+import com.incitus.domain.ShareData
+import com.incitus.domain.ShareMotivation
+import com.incitus.domain.Workout
+import com.incitus.domain.WorkoutEngine
+import com.incitus.domain.WorkoutPhase
+import com.incitus.domain.WorkoutState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * 全局唯一 ViewModel,承载训练状态、设置、计划与历史。
+ *
+ * UDF:UI 只发 intent,所有状态变更经 Domain / Repository 后回流到 [state]。
+ */
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as IncitusApp).container
+    private val settingsRepo = container.settingsRepository
+    private val planRepo = container.planRepository
+    private val workoutRepo = container.workoutRepository
+
+    private val _state = MutableStateFlow(WorkoutState())
+    val state: StateFlow<WorkoutState> = _state.asStateFlow()
+
+    /** null 表示 DataStore 尚未加载完成,UI 需等待,避免引导页闪一下。 */
+    private val _settings = MutableStateFlow<SettingsData?>(null)
+    val settings: StateFlow<SettingsData?> = _settings.asStateFlow()
+
+    private val _plans = MutableStateFlow<List<WorkoutPlanEntity>>(emptyList())
+    val plans: StateFlow<List<WorkoutPlanEntity>> = _plans.asStateFlow()
+
+    private val _history = MutableStateFlow<List<WorkoutHistoryEntity>>(emptyList())
+    val history: StateFlow<List<WorkoutHistoryEntity>> = _history.asStateFlow()
+
+    private val _activePlan = MutableStateFlow<List<Exercise>>(Workout.DEFAULT_EXERCISES)
+    val activePlan: StateFlow<List<Exercise>> = _activePlan.asStateFlow()
+
+    private val _lastShare = MutableStateFlow<ShareData?>(null)
+    val lastShare: StateFlow<ShareData?> = _lastShare.asStateFlow()
+
+    private var engine: WorkoutEngine? = null
+    private var audio: AudioEngine? = null
+    private var collectJob: Job? = null
+    private var sessionStartedAt: Long = 0L
+
+    init {
+        viewModelScope.launch {
+            settingsRepo.settings.collect { s ->
+                _settings.value = s
+                audio?.enabled = s.audioEnabled
+            }
+        }
+        viewModelScope.launch {
+            planRepo.observePlans().collect { _plans.value = it }
+        }
+        viewModelScope.launch {
+            workoutRepo.observeHistory().collect { _history.value = it }
+        }
+        viewModelScope.launch {
+            settingsRepo.settings
+                .map { it.preferredPlanId }
+                .distinctUntilChanged()
+                .collect { planId -> loadActivePlan(planId) }
+        }
+    }
+
+    private suspend fun loadActivePlan(planId: Long) {
+        val resolved = if (planId <= 0L) {
+            Workout.DEFAULT_EXERCISES
+        } else {
+            planRepo.exercisesFor(planId).ifEmpty { Workout.DEFAULT_EXERCISES }
+        }
+        _activePlan.value = resolved
+    }
+
+    // ------------------------------------------------------------ 训练控制
+
+    private val inProgress: Boolean
+        get() = _state.value.phase in setOf(
+            WorkoutPhase.PRE_START,
+            WorkoutPhase.EXERCISE,
+            WorkoutPhase.REST
+        )
+
+    fun startWorkout() {
+        if (inProgress) return
+        collectJob?.cancel()
+        audio?.release()
+
+        val app = getApplication<Application>()
+        audio = AudioEngine(ExoAudioTrack(app), ExoAudioTrack(app)).apply {
+            enabled = _settings.value?.audioEnabled ?: true
+        }
+
+        val plan = _activePlan.value.ifEmpty { Workout.DEFAULT_EXERCISES }
+        val newEngine = WorkoutEngine(plan)
+        engine = newEngine
+        sessionStartedAt = System.currentTimeMillis()
+        _lastShare.value = null
+
+        collectJob = viewModelScope.launch {
+            newEngine.start().collect { tick ->
+                _state.value = tick
+                audio?.onTick(tick)
+                if (tick.phase == WorkoutPhase.FINISHED) {
+                    persistCompletion(tick)
+                }
+            }
+        }
+    }
+
+    fun pauseWorkout() {
+        engine?.pause()
+        audio?.stop()
+    }
+
+    fun resumeWorkout() {
+        engine?.resume()
+        audio?.announceResume()
+    }
+
+    fun togglePause() {
+        if (_state.value.isPaused) resumeWorkout() else pauseWorkout()
+    }
+
+    /**
+     * 取消 / 结束训练。
+     *
+     * 规则:未跑完整轮的一律丢弃,**不写入训练历史**;
+     * 只有自然完成(phase == FINISHED)时才会由 [persistCompletion] 记账。
+     */
+    fun stopWorkout() {
+        collectJob?.cancel()
+        collectJob = null
+        engine?.reset()
+        engine = null
+        audio?.release()
+        audio = null
+        _lastShare.value = null
+        _state.value = WorkoutState()
+    }
+
+    /** 跳过当前动作 / 休息,直接进入下一段。 */
+    fun skipPhase() {
+        val current = engine ?: return
+        if (_state.value.phase == WorkoutPhase.FINISHED) return
+        current.skip()
+        _state.value = current.snapshot()
+    }
+
+    private suspend fun persistCompletion(tick: WorkoutState) {
+        workoutRepo.recordCompletion(
+            startedAt = sessionStartedAt,
+            duration = tick.totalElapsed,
+            completedAll = true
+        )
+        val plan = _activePlan.value
+        val schedule = com.incitus.domain.WorkoutTiming.buildSchedule(plan)
+        _lastShare.value = ShareData(
+            date = DateFormats.of(sessionStartedAt),
+            startTime = DateFormats.timeOf(sessionStartedAt),
+            durationSec = tick.totalElapsed,
+            completedAll = true,
+            motivation = ShareMotivation.pick(),
+            exerciseCount = plan.size,
+            blockCount = plan.map { it.blockNo }.distinct().size,
+            restCount = schedule.count { it.phase == WorkoutPhase.REST },
+            styleSeed = kotlin.random.Random.nextInt(0, 1_000_000)
+        )
+    }
+
+    // ------------------------------------------------------------ 设置
+
+    fun setColorTheme(index: Int) = viewModelScope.launch { settingsRepo.setColorTheme(index) }
+
+    fun setUseDynamicColor(enabled: Boolean) =
+        viewModelScope.launch { settingsRepo.setUseDynamicColor(enabled) }
+
+    fun setVibrationLevel(level: Int) =
+        viewModelScope.launch { settingsRepo.setVibrationLevel(level) }
+
+    fun setAudioEnabled(enabled: Boolean) =
+        viewModelScope.launch { settingsRepo.setAudioEnabled(enabled) }
+
+    fun setUseDarkTheme(mode: Int) = viewModelScope.launch { settingsRepo.setUseDarkTheme(mode) }
+
+    fun completeOnboarding() =
+        viewModelScope.launch { settingsRepo.setHasShownOnboarding(true) }
+
+    fun selectPlan(planId: Long) = viewModelScope.launch { settingsRepo.setPreferredPlanId(planId) }
+
+    // ------------------------------------------------------------ 计划 CRUD(F14)
+
+    suspend fun loadPlanForEdit(planId: Long): WorkoutPlanEntity? =
+        if (planId <= 0L) null else planRepo.getPlan(planId)
+
+    fun createPlan(name: String, exerciseIds: List<Int>, onCreated: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val newId = planRepo.createPlan(name, exerciseIds)
+            settingsRepo.setPreferredPlanId(newId)
+            onCreated(newId)
+        }
+    }
+
+    fun savePlan(planId: Long, name: String, exerciseIds: List<Int>, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (planId <= 0L) {
+                val newId = planRepo.createPlan(name, exerciseIds)
+                settingsRepo.setPreferredPlanId(newId)
+            } else {
+                planRepo.renamePlan(planId, name)
+                planRepo.updateExercises(planId, exerciseIds)
+            }
+            onSaved()
+        }
+    }
+
+    fun deletePlan(planId: Long) {
+        viewModelScope.launch {
+            planRepo.deletePlan(planId)
+            if (_settings.value?.preferredPlanId == planId) {
+                settingsRepo.setPreferredPlanId(-1L)
+            }
+        }
+    }
+}

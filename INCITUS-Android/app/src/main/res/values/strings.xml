@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">INCITUS</string>
+    <string name="channel_workout_name">训练进行中</string>
+    <string name="channel_workout_desc">显示当前动作与倒计时,避免训练被系统中断</string>
+</resources>

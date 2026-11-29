@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.94"
+        android:scaleY="0.94">
+        <!-- 圆盘外轮廓 + 闪电(镂空效果由 evenOdd 实现) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,27 A27,27 0 1,1 54,81 A27,27 0 1,1 54,27 Z M66,20 L38,57 L52,57 L43,88 L72,46 L58,46 Z" />
+    </group>
+</vector>
