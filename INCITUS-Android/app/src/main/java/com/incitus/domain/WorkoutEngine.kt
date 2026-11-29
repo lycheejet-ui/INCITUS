@@ -1,9 +1,10 @@
 package com.incitus.domain
 
 import android.os.SystemClock
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 生产用单调时钟。`elapsedRealtime()` 不受系统时间修改影响,是防漂移的基础。
@@ -37,14 +38,27 @@ class WorkoutEngine(
     /** 秒 -> 片段下标,构建一次即可 O(1) 查询。 */
     private val segmentBySecond: IntArray = buildLookupTable()
 
+    /** 跳过/暂停/恢复时立刻唤醒等待中的收集协程，避免最多 1 秒的界面响应延迟。 */
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+
+    @Volatile
     private var anchorMs = 0L
+
+    @Volatile
     private var pausedAccumMs = 0L
+
+    @Volatile
     private var pauseStartedAtMs: Long? = null
 
+    @Volatile
     var isRunning: Boolean = false
         private set
+
+    @Volatile
     var isPaused: Boolean = false
         private set
+
+    @Volatile
     var isFinished: Boolean = false
         private set
 
@@ -126,6 +140,7 @@ class WorkoutEngine(
 
     /** 重置计时锚点并进入运行态。内部可见,便于单测直接驱动时钟。 */
     internal fun startSession() {
+        wakeSignal.tryReceive()
         anchorMs = clock.nowMs()
         pausedAccumMs = 0L
         pauseStartedAtMs = null
@@ -138,6 +153,7 @@ class WorkoutEngine(
         if (!isRunning || isPaused || isFinished) return
         pauseStartedAtMs = clock.nowMs()
         isPaused = true
+        wakeSignal.trySend(Unit)
     }
 
     fun resume() {
@@ -145,6 +161,7 @@ class WorkoutEngine(
         pausedAccumMs += (clock.nowMs() - pauseStart).coerceAtLeast(0L)
         pauseStartedAtMs = null
         isPaused = false
+        wakeSignal.trySend(Unit)
     }
 
     /**
@@ -165,9 +182,11 @@ class WorkoutEngine(
         if (deltaMs > 0L) {
             anchorMs -= deltaMs
         }
+        wakeSignal.trySend(Unit)
     }
 
     fun reset() {
+        wakeSignal.tryReceive()
         isRunning = false
         isPaused = false
         isFinished = false
@@ -186,7 +205,14 @@ class WorkoutEngine(
         while (true) {
             val elapsedMs = elapsedMsNow()
             val sec = (elapsedMs / 1000L).toInt()
-            val state = lookup(sec).copy(isRunning = true, isPaused = isPaused)
+            val rawState = lookup(sec)
+            val state = if (rawState.phase == WorkoutPhase.FINISHED) {
+                isPaused = false
+                pauseStartedAtMs = null
+                rawState.copy(isRunning = true, isPaused = false)
+            } else {
+                rawState.copy(isRunning = true, isPaused = isPaused)
+            }
 
             if (state != lastEmitted) {
                 emit(state)
@@ -198,14 +224,14 @@ class WorkoutEngine(
                 break
             }
 
-            // 对齐到下一个整秒边界,避免 20Hz 轮询带来的电量浪费与累积误差
+            // 对齐到下一个整秒边界,避免 20Hz 轮询带来的电量浪费与累积误差;操作信号可即时唤醒
             val sleepMs = if (isPaused) {
                 200L
             } else {
                 val nextBoundary = ((elapsedMs / 1000L) + 1L) * 1000L
                 (nextBoundary - elapsedMs).coerceIn(16L, 1000L)
             }
-            delay(sleepMs)
+            withTimeoutOrNull(sleepMs) { wakeSignal.receive() }
         }
     }
 }

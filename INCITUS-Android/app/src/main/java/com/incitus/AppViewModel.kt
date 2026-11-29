@@ -7,6 +7,7 @@ import com.incitus.data.datastore.SettingsData
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.db.WorkoutPlanEntity
 import com.incitus.data.repo.DateFormats
+import com.incitus.data.repo.IdListCodec
 import com.incitus.domain.AudioEngine
 import com.incitus.domain.Exercise
 import com.incitus.domain.ExoAudioTrack
@@ -16,10 +17,12 @@ import com.incitus.domain.Workout
 import com.incitus.domain.WorkoutEngine
 import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
+import com.incitus.domain.WorkoutTiming
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -74,20 +77,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             workoutRepo.observeHistory().collect { _history.value = it }
         }
         viewModelScope.launch {
-            settingsRepo.settings
-                .map { it.preferredPlanId }
-                .distinctUntilChanged()
-                .collect { planId -> loadActivePlan(planId) }
+            combine(
+                settingsRepo.settings.map { it.preferredPlanId }.distinctUntilChanged(),
+                planRepo.observePlans()
+            ) { planId, allPlans ->
+                resolveActivePlan(planId, allPlans)
+            }.collect { resolved ->
+                _activePlan.value = resolved
+            }
         }
     }
 
-    private suspend fun loadActivePlan(planId: Long) {
-        val resolved = if (planId <= 0L) {
-            Workout.DEFAULT_EXERCISES
-        } else {
-            planRepo.exercisesFor(planId).ifEmpty { Workout.DEFAULT_EXERCISES }
-        }
-        _activePlan.value = resolved
+    private fun resolveActivePlan(
+        planId: Long,
+        allPlans: List<WorkoutPlanEntity>
+    ): List<Exercise> {
+        if (planId <= 0L) return Workout.DEFAULT_EXERCISES
+        val plan = allPlans.firstOrNull { it.id == planId } ?: return Workout.DEFAULT_EXERCISES
+        return Workout.fromIds(IdListCodec.decode(plan.exerciseIds))
+            .ifEmpty { Workout.DEFAULT_EXERCISES }
     }
 
     // ------------------------------------------------------------ 训练控制
@@ -104,13 +112,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         collectJob?.cancel()
         audio?.release()
 
+        val plan = _activePlan.value.ifEmpty { Workout.DEFAULT_EXERCISES }
+        val newEngine = WorkoutEngine(plan)
         val app = getApplication<Application>()
-        audio = AudioEngine(ExoAudioTrack(app), ExoAudioTrack(app)).apply {
+        audio = AudioEngine(
+            trackA = ExoAudioTrack(app),
+            trackB = ExoAudioTrack(app),
+            halfwaySec = (newEngine.totalDurationSec / 2).coerceAtLeast(1)
+        ).apply {
             enabled = _settings.value?.audioEnabled ?: true
         }
 
-        val plan = _activePlan.value.ifEmpty { Workout.DEFAULT_EXERCISES }
-        val newEngine = WorkoutEngine(plan)
         engine = newEngine
         sessionStartedAt = System.currentTimeMillis()
         _lastShare.value = null
@@ -120,19 +132,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = tick
                 audio?.onTick(tick)
                 if (tick.phase == WorkoutPhase.FINISHED) {
-                    persistCompletion(tick)
+                    persistCompletion(tick, newEngine.exercises)
                 }
             }
         }
     }
 
     fun pauseWorkout() {
-        engine?.pause()
+        val current = engine ?: return
+        if (!current.isRunning || current.isPaused || current.isFinished) return
+        current.pause()
         audio?.stop()
     }
 
     fun resumeWorkout() {
-        engine?.resume()
+        val current = engine ?: return
+        if (!current.isPaused || current.isFinished) return
+        current.resume()
         audio?.announceResume()
     }
 
@@ -159,20 +175,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 跳过当前动作 / 休息,直接进入下一段。 */
     fun skipPhase() {
+        if (!inProgress) return
         val current = engine ?: return
-        if (_state.value.phase == WorkoutPhase.FINISHED) return
+        audio?.stop()
         current.skip()
-        _state.value = current.snapshot()
     }
 
-    private suspend fun persistCompletion(tick: WorkoutState) {
+    override fun onCleared() {
+        collectJob?.cancel()
+        engine?.reset()
+        audio?.release()
+        audio = null
+        super.onCleared()
+    }
+
+    private suspend fun persistCompletion(tick: WorkoutState, plan: List<Exercise>) {
         workoutRepo.recordCompletion(
             startedAt = sessionStartedAt,
             duration = tick.totalElapsed,
             completedAll = true
         )
-        val plan = _activePlan.value
-        val schedule = com.incitus.domain.WorkoutTiming.buildSchedule(plan)
+        val schedule = WorkoutTiming.buildSchedule(plan)
         _lastShare.value = ShareData(
             date = DateFormats.of(sessionStartedAt),
             startTime = DateFormats.timeOf(sessionStartedAt),

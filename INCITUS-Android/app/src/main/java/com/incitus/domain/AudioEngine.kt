@@ -71,7 +71,8 @@ class ExoAudioTrack(context: Context) : AudioTrack {
 class AudioEngine(
     private val trackA: AudioTrack,
     private val trackB: AudioTrack,
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val halfwaySec: Int = HALFWAY_SEC
 ) {
 
     companion object {
@@ -99,10 +100,11 @@ class AudioEngine(
     fun onTick(state: WorkoutState) {
         if (!enabled) return
         if (state.phase == WorkoutPhase.IDLE) return
+        if (state.isPaused) return
 
         // 半程提示独立于阶段,只播一次;训练结束时不再补播
-        if (!halfwayPlayed && state.phase != WorkoutPhase.FINISHED &&
-            state.totalElapsed >= HALFWAY_SEC
+        if (!halfwayPlayed && halfwaySec > 0 && state.phase != WorkoutPhase.FINISHED &&
+            state.totalElapsed >= halfwaySec
         ) {
             halfwayPlayed = true
             playB("workout_halfway")

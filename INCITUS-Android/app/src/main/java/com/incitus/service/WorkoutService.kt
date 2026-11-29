@@ -1,17 +1,20 @@
 package com.incitus.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.incitus.MainActivity
 import com.incitus.R
 
@@ -32,29 +35,45 @@ class WorkoutService : Service() {
     private var lastTitle: String? = null
     private var lastText: String? = null
     private var lastPaused: Boolean? = null
+    private var pendingTitle: String? = null
+    private var pendingText: String? = null
+    private var pendingPaused: Boolean = false
     private var foregroundStarted = false
+    private var active = false
+    private var finished = false
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onCreate() {
         super.onCreate()
+        finished = false
         createChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        finished = false
+        active = true
         if (!foregroundStarted) {
             startForegroundCompat(
-                getString(R.string.app_name),
-                "准备开始训练",
-                false
+                pendingTitle ?: getString(R.string.app_name),
+                pendingText ?: "准备开始训练",
+                pendingPaused
             )
+            lastTitle = pendingTitle
+            lastText = pendingText
+            lastPaused = pendingPaused
         }
         return START_STICKY
     }
 
-    /** 每秒由 UI 层推入当前状态。内容不变则不重复刷新,降低开销。 */
+    /** 每秒由 UI 层推入当前状态。内容不变或服务已结束则不重复刷新，避免已结束训练再次弹出通知。 */
     fun update(title: String, text: String, paused: Boolean) {
+        if (finished) return
         if (title == lastTitle && text == lastText && paused == lastPaused) return
+        pendingTitle = title
+        pendingText = text
+        pendingPaused = paused
+        if (!active && !foregroundStarted) return
         lastTitle = title
         lastText = text
         lastPaused = paused
@@ -62,18 +81,30 @@ class WorkoutService : Service() {
         if (!foregroundStarted) {
             startForegroundCompat(title, text, paused)
         } else {
-            runCatching {
-                NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+            val canPost = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            if (canPost) {
+                runCatching {
+                    NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+                }
             }
         }
     }
 
     /** 训练结束或被放弃时调用:撤下常驻通知。 */
     fun finish() {
+        finished = true
+        active = false
         foregroundStarted = false
         lastTitle = null
         lastText = null
         lastPaused = null
+        pendingTitle = null
+        pendingText = null
+        pendingPaused = false
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         runCatching {
             NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
@@ -137,23 +168,22 @@ class WorkoutService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.channel_workout_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.channel_workout_desc)
-                setShowBadge(false)
-                enableVibration(false)
-                setSound(null, null)
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.channel_workout_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.channel_workout_desc)
+            setShowBadge(false)
+            enableVibration(false)
+            setSound(null, null)
         }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.createNotificationChannel(channel)
     }
 
     override fun onDestroy() {
+        active = false
         foregroundStarted = false
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
