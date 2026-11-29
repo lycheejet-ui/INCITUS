@@ -381,8 +381,7 @@ private fun ActiveContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(10.dp),
-                    contentDescription = "${displayExercise.chineseName} 动作示范",
-                    isPlaying = !state.isPaused && (state.phase == WorkoutPhase.EXERCISE || isRest)
+                    contentDescription = "${displayExercise.chineseName} 动作示范"
                 )
             }
 
