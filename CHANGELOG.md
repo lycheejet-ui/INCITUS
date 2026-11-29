@@ -18,7 +18,7 @@
 
 ### Tooling, Tests & Docs
 - 新增 8 个回归单元测试，纯 JVM 测试套件扩充至 **50 个用例**并全部通过。
-- 开启 `lint { abortOnError = true; checkReleaseBuilds = true }`，迁平 `mipmap-anydpi-v26` 至 `mipmap-anydpi/`，为 `build.sh` 新增 `lint` 命令。
+- 开启 `lint { abortOnError = true; checkReleaseBuilds = true }`，为 `build.sh` 新增 `lint` 命令。
 - 建立 Git 基线管理（`main` + `refactor/modernization`）、安全 `.gitignore`、`keystore.properties.example`、GitHub Actions CI (`.github/workflows/android-ci.yml`) 及项目文档 (`README.md` / `ARCHITECTURE.md` / `CHANGELOG.md`)。
 
 ---
