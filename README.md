@@ -29,7 +29,7 @@
 | 持久层 | Room `2.6.1` (KSP `2.0.20-1.0.25`) · DataStore Preferences `1.1.1` |
 | 媒体引擎 | AndroidX Media3 ExoPlayer `1.4.1` |
 | 交互组件 | `sh.calvin.reorderable` `2.4.0` |
-| 构建与质检 | Gradle `8.9` · AGP `8.7.3` · Android Lint (`abortOnError = true`) · JUnit 4 + Coroutines Test `1.8.1` |
+| 构建与质检 | Gradle `8.9` · AGP `8.7.3` · Android Lint (`abortOnError = true`) · JUnit 4 + Coroutines Test `1.8.1` + Room In-Memory + Compose UI Test |
 
 ---
 
@@ -49,7 +49,8 @@ INCITUS_v3.0_DeepSeek/
 │   │   └── ui/                       # Compose 页面、主题与可复用组件
 │   ├── app/src/main/res/drawable-nodpi/  # 17 张 WebP 双姿态教学卡片
 │   ├── app/src/main/assets/audio/        # 49 条本地 OGG 语音提示
-│   ├── app/src/test/java/com/incitus/    # 纯 JVM 单元测试（50 个用例）
+│   ├── app/src/test/java/com/incitus/    # 纯 JVM 单元测试（57 个用例）
+│   ├── app/src/androidTest/java/com/incitus/ # Room 集成测试（3 用例）与 Compose UI 测试（5 用例）
 │   ├── keystore.properties.example   # 签名配置模板（正式keystore需本地配置，已 gitignore）
 │   └── build.sh                      # macOS / Linux 构建脚本
 ├── Picture/                          # 根目录留档的高清动作图册
@@ -77,11 +78,14 @@ cp INCITUS-Android/keystore.properties.example INCITUS-Android/keystore.properti
 ```bash
 cd INCITUS-Android
 
-./build.sh test     # 运行 50 个纯 JVM 单元测试
+./build.sh test     # 运行 57 个纯 JVM 单元测试
 ./build.sh lint     # 运行 Android Lint 静态检查（abortOnError = true）
 ./build.sh debug    # 构建 Debug APK
 ./build.sh release  # 构建混淆压缩 + 签名的 Release APK
 ./build.sh all      # 依次执行 test + lint + debug + release
+
+# 仪器化测试（需连接 Android 设备或模拟器：3 项 Room 集成测试 + 5 项 Compose UI 测试）
+./gradlew --no-daemon connectedDebugAndroidTest
 ```
 
 如需安装到已连接的设备或模拟器：
@@ -95,4 +99,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 * 主分支 `main` 保持可构建、可测试的稳定状态；
 * 新功能、缺陷修复与重构均在独立分支（如 `refactor/*`、`fix/*`、`feature/*`）开发，并遵循 Conventional Commits 规范（`feat:`、`fix:`、`perf:`、`refactor:`、`test:`、`docs:`、`chore:`）；
-* 所有推送和面向 `main` 的 Pull Request 均会自动触发 `.github/workflows/android-ci.yml` 执行 `testDebugUnitTest`、`lintDebug` 与 `assembleDebug`。
+* 所有推送和面向 `main` 的 Pull Request 均会自动触发 `.github/workflows/android-ci.yml` 执行 `testDebugUnitTest`、`lintDebug`、`assembleDebug` 与无签名 `assembleRelease`（验证 R8 混淆与资源压缩）。

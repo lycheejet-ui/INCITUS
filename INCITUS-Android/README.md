@@ -93,7 +93,7 @@ Android Studio 直接打开 `INCITUS-Android/` 目录即可,`local.properties` �
 | F15 | 历史详情页 | ✅ | `ui/HistoryDetailScreen.kt` |
 | F16 | 深色模式 | ✅ 三态 + 每套配色独立深色变体 | `ui/theme/Theme.kt` |
 | F17 | TalkBack | ✅ 关键元素 `contentDescription` | 各 Screen |
-| F18 | 单元测试 | ✅ 50 个用例,100% 通过 | `app/src/test/**` |
+| F18 | 单元测试 & 仪器测试 | ✅ JVM 57 + Room 3 + Compose UI 5 全部通过 | `app/src/test/**` · `app/src/androidTest/**` |
 | F19 | 真拖拽排序 | ✅ `sh.calvin:reorderable` 2.4.0 | `ui/PlanEditorScreen.kt` |
 
 ---
@@ -154,15 +154,18 @@ UI (Compose)  ← StateFlow ←  AppViewModel  ← Repository ← Room / DataSto
 ## 7. 测试
 
 ```bash
-./build.sh test
+./build.sh test                               # 57 个纯 JVM 单元测试
+./gradlew --no-daemon connectedDebugAndroidTest # 8 个仪器化测试（需连接设备/模拟器）
 ```
 
-50 个用例:
+57 个纯 JVM 单元测试 + 8 个仪器化测试:
 
-- `WorkoutEngineTest`(23)— 785s 总时长、各阶段 `lookup()`、Block 边界、换边闪烁、暂停/恢复 offset 补偿、跳过与 `wakeSignal` 即时唤醒(动作→休息 / 休息→动作 / 暂停态 / 末段清暂停结束)、Flow 终态
-- `AudioEngineTest`(13)— 双轨事件表、重复 tick 去重、`enabled=false` 静默、暂停态静音、动态半程阈值
+- `WorkoutEngineTest`(26)— 785s 总时长、各阶段 `lookup()`、Block 边界、换边闪烁、暂停/恢复 offset 补偿、跳过与 `wakeSignal` 即时唤醒、1~2 动作极短计划、高频连击并发安全、Flow 终态
+- `AudioEngineTest`(15)— 双轨事件表、重复 tick 去重、`enabled=false` 静默、暂停态静音、动态半程阈值、音轨异常容错、直接跳至结束不误播半程
 - `PlanRepositoryTest`(10)— id JSON 编解码、CRUD 往返、总时长重算、脏数据过滤
-- `WorkoutFormattingAndStreakTest`(4)— 阿拉伯语区域下的 ASCII 数字格式、`computeStreak` 边界与 `ShareCardStyle` 确定性
+- `WorkoutFormattingAndStreakTest`(6)— 阿拉伯语区域下的 ASCII 数字格式、`computeStreak` 边界、`ShareCardStyle` 确定性、计划热解析与跨时区跨天
+- `AppDatabaseIntegrationTest`(3, androidTest)— Room In-Memory 真实 SQLite CRUD/Flow、历史倒序与去重、17 动作种子入库
+- `IncitusUiTest`(5, androidTest)— Compose 引导翻页/跳过、训练空闲/进行/放弃弹窗/完成态交互、计划编辑器空校验/添加/重命名/保存、设置音频开关
 
 ---
 
