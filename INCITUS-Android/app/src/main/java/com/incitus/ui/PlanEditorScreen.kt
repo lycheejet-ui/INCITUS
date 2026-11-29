@@ -133,6 +133,7 @@ fun PlanEditorScreen(
     var items by remember { mutableStateOf(initialExercises) }
     var showRename by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
 
     val totalSec = remember(items) { WorkoutTiming.totalDurationSec(items) }
     val lazyListState = rememberLazyListState()
@@ -171,11 +172,16 @@ fun PlanEditorScreen(
                     }
                 },
                 actions = {
-                    val canSave = items.isNotEmpty()
+                    val canSave = items.isNotEmpty() && !isSaving
                     val saveColor = if (canSave) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                     TextButton(
                         enabled = canSave,
-                        onClick = { onSave(name.ifBlank { "训练计划" }, items.map { it.id }) },
+                        onClick = {
+                            if (canSave) {
+                                isSaving = true
+                                onSave(name.ifBlank { "训练计划" }, items.map { it.id })
+                            }
+                        },
                         modifier = Modifier.semantics { contentDescription = "保存计划" }
                     ) {
                         Icon(

@@ -163,23 +163,23 @@ class AudioEngine(
     }
 
     fun release() {
-        trackA.release()
-        trackB.release()
+        runCatching { trackA.release() }
+        runCatching { trackB.release() }
     }
 
     /** 暂停训练时立即掐断正在播报的语音。 */
     fun stop() {
-        trackA.stop()
-        trackB.stop()
+        runCatching { trackA.stop() }
+        runCatching { trackB.stop() }
     }
 
     private fun playA(name: String) {
         playedA += name
-        trackA.play(name)
+        runCatching { trackA.play(name) }
     }
 
     private fun playB(name: String) {
         playedB += name
-        trackB.play(name)
+        runCatching { trackB.play(name) }
     }
 }

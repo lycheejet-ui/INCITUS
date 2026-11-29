@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -55,6 +56,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _activePlan = MutableStateFlow<List<Exercise>>(Workout.DEFAULT_EXERCISES)
     val activePlan: StateFlow<List<Exercise>> = _activePlan.asStateFlow()
 
+    /** 当前进行中会话锁定的动作列表，避免训练中途修改默认计划导致 UI/统计错位。 */
+    private val _sessionPlan = MutableStateFlow<List<Exercise>?>(null)
+    val sessionPlan: StateFlow<List<Exercise>?> = _sessionPlan.asStateFlow()
+
     private val _lastShare = MutableStateFlow<ShareData?>(null)
     val lastShare: StateFlow<ShareData?> = _lastShare.asStateFlow()
 
@@ -78,8 +83,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             combine(
-                settingsRepo.settings.map { it.preferredPlanId }.distinctUntilChanged(),
-                planRepo.observePlans()
+                _settings.filterNotNull().map { it.preferredPlanId }.distinctUntilChanged(),
+                _plans
             ) { planId, allPlans ->
                 resolveActivePlan(planId, allPlans)
             }.collect { resolved ->
@@ -88,14 +93,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun resolveActivePlan(
-        planId: Long,
-        allPlans: List<WorkoutPlanEntity>
-    ): List<Exercise> {
-        if (planId <= 0L) return Workout.DEFAULT_EXERCISES
-        val plan = allPlans.firstOrNull { it.id == planId } ?: return Workout.DEFAULT_EXERCISES
-        return Workout.fromIds(IdListCodec.decode(plan.exerciseIds))
-            .ifEmpty { Workout.DEFAULT_EXERCISES }
+    internal companion object {
+        fun resolveActivePlan(
+            planId: Long,
+            allPlans: List<WorkoutPlanEntity>
+        ): List<Exercise> {
+            if (planId <= 0L) return Workout.DEFAULT_EXERCISES
+            val plan = allPlans.firstOrNull { it.id == planId } ?: return Workout.DEFAULT_EXERCISES
+            return Workout.fromIds(IdListCodec.decode(plan.exerciseIds))
+                .ifEmpty { Workout.DEFAULT_EXERCISES }
+        }
     }
 
     // ------------------------------------------------------------ 训练控制
@@ -124,6 +131,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         engine = newEngine
+        _sessionPlan.value = newEngine.exercises
         sessionStartedAt = System.currentTimeMillis()
         _lastShare.value = null
 
@@ -169,6 +177,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         engine = null
         audio?.release()
         audio = null
+        _sessionPlan.value = null
         _lastShare.value = null
         _state.value = WorkoutState()
     }

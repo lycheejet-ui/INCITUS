@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -167,7 +168,9 @@ private fun IncitusRoot(
     val plans by vm.plans.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val activePlan by vm.activePlan.collectAsStateWithLifecycle()
+    val sessionPlan by vm.sessionPlan.collectAsStateWithLifecycle()
     val lastShare by vm.lastShare.collectAsStateWithLifecycle()
+    val displayPlan = sessionPlan ?: activePlan
 
     val palette = LocalIncitusPalette.current
     val isDark = LocalIsDarkTheme.current
@@ -177,6 +180,7 @@ private fun IncitusRoot(
     var editorPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailDate by rememberSaveable { mutableStateOf<String?>(null) }
     var showShare by rememberSaveable { mutableStateOf(false) }
+    var lastAutoShownShareSeed by rememberSaveable { mutableStateOf<Int?>(null) }
 
     // 仅在首次引导结束后再请求通知权限，避免系统权限弹窗压在引导页上
     LaunchedEffect(showOnboarding) {
@@ -189,6 +193,7 @@ private fun IncitusRoot(
     val workoutRunning = state.phase == WorkoutPhase.PRE_START ||
         state.phase == WorkoutPhase.EXERCISE ||
         state.phase == WorkoutPhase.REST
+    val latestRunning by rememberUpdatedState(workoutRunning)
 
     val view = LocalView.current
     DisposableEffect(workoutRunning) {
@@ -196,9 +201,13 @@ private fun IncitusRoot(
         onDispose { view.keepScreenOn = false }
     }
 
-    // 整轮跑完后自动生成并弹出分享卡片(每个会话一次)
+    // 整轮跑完后自动生成并弹出分享卡片(每个会话/seed 仅自动弹出一次，重建不重复打开)
     LaunchedEffect(state.phase, lastShare) {
-        if (state.phase == WorkoutPhase.FINISHED && lastShare != null) {
+        val share = lastShare
+        if (state.phase == WorkoutPhase.FINISHED && share != null &&
+            lastAutoShownShareSeed != share.styleSeed
+        ) {
+            lastAutoShownShareSeed = share.styleSeed
             showShare = true
         }
     }
@@ -235,14 +244,17 @@ private fun IncitusRoot(
         }.getOrDefault(false)
 
         onDispose {
-            service?.finish()
             if (bound) runCatching { context.unbindService(connection) }
-            runCatching { context.stopService(intent) }
+            // Activity 因配置变更重建时 workoutRunning 仍为 true，保持前台服务存活，避免被意外停止
+            if (!latestRunning) {
+                service?.finish()
+                runCatching { context.stopService(intent) }
+            }
             service = null
         }
     }
 
-    LaunchedEffect(state, service, workoutRunning) {
+    LaunchedEffect(state, service, workoutRunning, displayPlan) {
         if (!workoutRunning) return@LaunchedEffect
         val svc = service ?: return@LaunchedEffect
         val title = when (state.phase) {
@@ -252,10 +264,10 @@ private fun IncitusRoot(
         }
         val text = when (state.phase) {
             WorkoutPhase.REST -> {
-                val next = activePlan.getOrNull(state.currentExerciseIndex + 1)
+                val next = displayPlan.getOrNull(state.currentExerciseIndex + 1)
                 if (next != null) "下一个:${next.chineseName}" else "即将进入下一个动作"
             }
-            WorkoutPhase.PRE_START -> "第一个动作:${activePlan.firstOrNull()?.chineseName ?: ""}"
+            WorkoutPhase.PRE_START -> "第一个动作:${displayPlan.firstOrNull()?.chineseName ?: ""}"
             else -> "剩余 ${state.remainingInPhase}s · Block ${state.currentBlock}"
         }
         svc.update(title, text, state.isPaused)
@@ -272,7 +284,7 @@ private fun IncitusRoot(
                 when (tab) {
                     0 -> WorkoutScreen(
                         state = state,
-                        plan = activePlan,
+                        plan = displayPlan,
                         planName = planName,
                         palette = palette,
                         isDark = isDark,

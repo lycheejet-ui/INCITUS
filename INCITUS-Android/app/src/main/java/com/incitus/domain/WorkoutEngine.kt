@@ -41,6 +41,8 @@ class WorkoutEngine(
     /** 跳过/暂停/恢复时立刻唤醒等待中的收集协程，避免最多 1 秒的界面响应延迟。 */
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
 
+    private val lock = Any()
+
     @Volatile
     private var anchorMs = 0L
 
@@ -117,16 +119,16 @@ class WorkoutEngine(
     }
 
     /** 当前时刻的实时快照(含运行/暂停标志),供通知栏使用。 */
-    fun snapshot(): WorkoutState {
-        if (!isRunning) return WorkoutState()
+    fun snapshot(): WorkoutState = synchronized(lock) {
+        if (!isRunning) return@synchronized WorkoutState()
         val sec = elapsedSeconds()
-        return lookup(sec).copy(isRunning = true, isPaused = isPaused)
+        lookup(sec).copy(isRunning = true, isPaused = isPaused)
     }
 
-    internal fun elapsedMsNow(): Long {
-        if (!isRunning) return 0L
+    internal fun elapsedMsNow(): Long = synchronized(lock) {
+        if (!isRunning) return@synchronized 0L
         val nowMs = pauseStartedAtMs ?: clock.nowMs()
-        return (nowMs - anchorMs - pausedAccumMs).coerceAtLeast(0L)
+        (nowMs - anchorMs - pausedAccumMs).coerceAtLeast(0L)
     }
 
     fun elapsedSeconds(): Int = (elapsedMsNow() / 1000L).toInt()
@@ -140,27 +142,33 @@ class WorkoutEngine(
 
     /** 重置计时锚点并进入运行态。内部可见,便于单测直接驱动时钟。 */
     internal fun startSession() {
-        wakeSignal.tryReceive()
-        anchorMs = clock.nowMs()
-        pausedAccumMs = 0L
-        pauseStartedAtMs = null
-        isPaused = false
-        isRunning = true
-        isFinished = false
+        synchronized(lock) {
+            wakeSignal.tryReceive()
+            anchorMs = clock.nowMs()
+            pausedAccumMs = 0L
+            pauseStartedAtMs = null
+            isPaused = false
+            isRunning = true
+            isFinished = false
+        }
     }
 
     fun pause() {
-        if (!isRunning || isPaused || isFinished) return
-        pauseStartedAtMs = clock.nowMs()
-        isPaused = true
+        synchronized(lock) {
+            if (!isRunning || isPaused || isFinished) return
+            pauseStartedAtMs = clock.nowMs()
+            isPaused = true
+        }
         wakeSignal.trySend(Unit)
     }
 
     fun resume() {
-        val pauseStart = pauseStartedAtMs ?: return
-        pausedAccumMs += (clock.nowMs() - pauseStart).coerceAtLeast(0L)
-        pauseStartedAtMs = null
-        isPaused = false
+        synchronized(lock) {
+            val pauseStart = pauseStartedAtMs ?: return
+            pausedAccumMs += (clock.nowMs() - pauseStart).coerceAtLeast(0L)
+            pauseStartedAtMs = null
+            isPaused = false
+        }
         wakeSignal.trySend(Unit)
     }
 
@@ -171,47 +179,63 @@ class WorkoutEngine(
      * 因此暂停状态下同样成立,且不会破坏单调时钟契约。
      */
     fun skip() {
-        if (!isRunning || isFinished) return
-        val currentMs = elapsedMsNow()
-        val currentSec = (currentMs / 1000L).toInt()
-        if (currentSec >= totalDurationSec) return
+        synchronized(lock) {
+            if (!isRunning || isFinished) return
+            val currentMs = elapsedMsNow()
+            val currentSec = (currentMs / 1000L).toInt()
+            if (currentSec >= totalDurationSec) return
 
-        val nextStartSec = schedule.firstOrNull { it.startSec > currentSec }?.startSec
-            ?: totalDurationSec
-        val deltaMs = nextStartSec * 1000L - currentMs
-        if (deltaMs > 0L) {
-            anchorMs -= deltaMs
+            val nextStartSec = schedule.firstOrNull { it.startSec > currentSec }?.startSec
+                ?: totalDurationSec
+            val deltaMs = nextStartSec * 1000L - currentMs
+            if (deltaMs > 0L) {
+                anchorMs -= deltaMs
+            }
         }
         wakeSignal.trySend(Unit)
     }
 
     fun reset() {
-        wakeSignal.tryReceive()
-        isRunning = false
-        isPaused = false
-        isFinished = false
-        anchorMs = 0L
-        pausedAccumMs = 0L
-        pauseStartedAtMs = null
+        synchronized(lock) {
+            wakeSignal.tryReceive()
+            isRunning = false
+            isPaused = false
+            isFinished = false
+            anchorMs = 0L
+            pausedAccumMs = 0L
+            pauseStartedAtMs = null
+        }
     }
 
     /**
      * 启动并逐秒发射状态。到 [totalDurationSec] 时发射 FINISHED 并结束。
      */
     fun start(): Flow<WorkoutState> = flow {
-        if (!isRunning || isFinished) startSession()
+        synchronized(lock) {
+            if (!isRunning || isFinished) startSession()
+        }
 
         var lastEmitted: WorkoutState? = null
         while (true) {
-            val elapsedMs = elapsedMsNow()
-            val sec = (elapsedMs / 1000L).toInt()
-            val rawState = lookup(sec)
-            val state = if (rawState.phase == WorkoutPhase.FINISHED) {
-                isPaused = false
-                pauseStartedAtMs = null
-                rawState.copy(isRunning = true, isPaused = false)
-            } else {
-                rawState.copy(isRunning = true, isPaused = isPaused)
+            val (state, sleepMs) = synchronized(lock) {
+                val elapsedMs = elapsedMsNow()
+                val sec = (elapsedMs / 1000L).toInt()
+                val rawState = lookup(sec)
+                val computed = if (rawState.phase == WorkoutPhase.FINISHED) {
+                    isPaused = false
+                    pauseStartedAtMs = null
+                    isFinished = true
+                    rawState.copy(isRunning = true, isPaused = false)
+                } else {
+                    rawState.copy(isRunning = true, isPaused = isPaused)
+                }
+                val nextSleepMs = if (isPaused) {
+                    200L
+                } else {
+                    val nextBoundary = ((elapsedMs / 1000L) + 1L) * 1000L
+                    (nextBoundary - elapsedMs).coerceIn(16L, 1000L)
+                }
+                computed to nextSleepMs
             }
 
             if (state != lastEmitted) {
@@ -220,17 +244,10 @@ class WorkoutEngine(
             }
 
             if (state.phase == WorkoutPhase.FINISHED) {
-                isFinished = true
                 break
             }
 
             // 对齐到下一个整秒边界,避免 20Hz 轮询带来的电量浪费与累积误差;操作信号可即时唤醒
-            val sleepMs = if (isPaused) {
-                200L
-            } else {
-                val nextBoundary = ((elapsedMs / 1000L) + 1L) * 1000L
-                (nextBoundary - elapsedMs).coerceIn(16L, 1000L)
-            }
             withTimeoutOrNull(sleepMs) { wakeSignal.receive() }
         }
     }
