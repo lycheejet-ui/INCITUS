@@ -325,4 +325,58 @@ class WorkoutEngineTest {
         assertTrue(e.isFinished)
         job.cancel()
     }
+
+    @Test
+    fun very_short_single_exercise_plan_has_35s_and_no_rest() {
+        val shortPlan = listOf(Workout.DEFAULT_EXERCISES.first())
+        val e = WorkoutEngine(shortPlan, FakeClock())
+
+        assertEquals(35, e.totalDurationSec)
+        assertTrue(e.schedule.none { it.phase == WorkoutPhase.REST })
+        assertEquals(WorkoutPhase.PRE_START, e.lookup(4).phase)
+        assertEquals(WorkoutPhase.EXERCISE, e.lookup(5).phase)
+        assertEquals(WorkoutPhase.EXERCISE, e.lookup(34).phase)
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(35).phase)
+    }
+
+    @Test
+    fun two_exercise_plan_has_back_to_back_finale_without_rest() {
+        val twoPlan = Workout.DEFAULT_EXERCISES.take(2)
+        val e = WorkoutEngine(twoPlan, FakeClock())
+
+        assertEquals(65, e.totalDurationSec)
+        assertTrue(e.schedule.none { it.phase == WorkoutPhase.REST })
+        assertEquals(0, e.lookup(34).currentExerciseIndex)
+        assertEquals(1, e.lookup(35).currentExerciseIndex)
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(65).phase)
+    }
+
+    @Test
+    fun rapid_consecutive_pause_resume_skip_keeps_monotonic_valid_state() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+
+        clock.now = 6_000L
+        var lastElapsed = e.elapsedSeconds()
+
+        e.pause()
+        clock.now = 8_000L
+        e.resume()
+        clock.now = 9_000L
+        e.skip()
+        e.pause()
+        e.skip()
+        clock.now = 12_000L
+        e.resume()
+
+        val snap = e.snapshot()
+        assertTrue(snap.elapsedInPhase >= 0)
+        assertTrue(e.elapsedSeconds() >= lastElapsed)
+        lastElapsed = e.elapsedSeconds()
+        assertEquals(50, lastElapsed)
+        assertEquals(WorkoutPhase.EXERCISE, snap.phase)
+        assertEquals(1, snap.currentExerciseIndex)
+        assertFalse(e.isPaused)
+    }
 }

@@ -1,0 +1,217 @@
+package com.incitus.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.incitus.data.datastore.SettingsData
+import com.incitus.domain.Workout
+import com.incitus.domain.WorkoutPhase
+import com.incitus.domain.WorkoutState
+import com.incitus.ui.theme.IncitusPalettes
+import com.incitus.ui.theme.IncitusTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Jetpack Compose 关键页面与交互 UI 自动化测试。
+ */
+@RunWith(AndroidJUnit4::class)
+class IncitusUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun onboarding_navigates_pages_and_skip_finishes() {
+        var finishCount = 0
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                OnboardingScreen(onFinish = { finishCount++ })
+            }
+        }
+
+        composeRule.onNodeWithText("欢迎使用 INCITUS").assertIsDisplayed()
+        repeat(4) {
+            composeRule.onNodeWithText("下一页").performClick()
+        }
+        composeRule.onNodeWithText("完成之后").assertIsDisplayed()
+        composeRule.onNodeWithText("开始训练").performClick()
+        assertEquals(1, finishCount)
+
+        composeRule.onNodeWithText("跳过").performClick()
+        assertEquals(2, finishCount)
+    }
+
+    @Test
+    fun workout_screen_idle_active_stop_confirm_and_finished() {
+        var started = false
+        var paused = false
+        var skipped = false
+        var stopped = false
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                WorkoutScreen(
+                    state = WorkoutState(
+                        phase = WorkoutPhase.EXERCISE,
+                        currentExercise = Workout.DEFAULT_EXERCISES[0],
+                        currentExerciseIndex = 0,
+                        elapsedInPhase = 3,
+                        phaseDurationSec = 30,
+                        totalElapsed = 8,
+                        isRunning = true,
+                        isPaused = false,
+                        currentBlock = 1
+                    ),
+                    plan = Workout.DEFAULT_EXERCISES,
+                    planName = "内置默认计划",
+                    palette = IncitusPalettes.all[0],
+                    isDark = false,
+                    vibrationLevel = 2,
+                    onStart = { started = true },
+                    onPause = { paused = true },
+                    onResume = {},
+                    onSkip = { skipped = true },
+                    onStop = { stopped = true },
+                    onShare = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("开合跳").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("剩余 27 秒").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("暂停训练").performClick()
+        assertTrue(paused)
+
+        composeRule.onNodeWithText("跳过").performClick()
+        assertTrue(skipped)
+
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.onNodeWithText("放弃本次训练?").assertIsDisplayed()
+        composeRule.onNodeWithText("放弃").performClick()
+        assertTrue(stopped)
+    }
+
+    @Test
+    fun workout_screen_idle_starts_and_finished_renders_share_controls() {
+        var phase by mutableStateOf(WorkoutPhase.IDLE)
+        var started = false
+        var shared = false
+        var restarted = false
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                WorkoutScreen(
+                    state = WorkoutState(
+                        phase = phase,
+                        totalElapsed = if (phase == WorkoutPhase.FINISHED) 785 else 0
+                    ),
+                    plan = Workout.DEFAULT_EXERCISES,
+                    planName = "内置默认计划",
+                    palette = IncitusPalettes.all[0],
+                    isDark = false,
+                    vibrationLevel = 2,
+                    onStart = {
+                        started = true
+                        phase = WorkoutPhase.FINISHED
+                    },
+                    onPause = {},
+                    onResume = {},
+                    onSkip = {},
+                    onStop = { restarted = true },
+                    onShare = { shared = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("13:05").assertIsDisplayed()
+        composeRule.onNodeWithText("开始训练").performClick()
+        assertTrue(started)
+
+        composeRule.onNodeWithContentDescription("训练已完成").assertIsDisplayed()
+        composeRule.onNodeWithText("分享卡片").performClick()
+        assertTrue(shared)
+
+        composeRule.onNodeWithText("重新开始").performClick()
+        assertTrue(restarted)
+    }
+
+    @Test
+    fun plan_editor_empty_state_add_rename_and_save() {
+        var savedName: String? = null
+        var savedIds: List<Int> = emptyList()
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                PlanEditorScreen(
+                    planId = -1L,
+                    initialName = "我的训练",
+                    initialExercises = emptyList(),
+                    onSave = { name, ids ->
+                        savedName = name
+                        savedIds = ids
+                    },
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("请至少添加 1 个动作后才能保存计划").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("保存计划").assertIsNotEnabled()
+
+        composeRule.onNodeWithContentDescription("添加动作").performClick()
+        composeRule.onAllNodesWithText("添加").onFirst().performClick()
+        composeRule.onNodeWithText("完成").performClick()
+
+        composeRule.onNodeWithContentDescription("保存计划").assertIsEnabled()
+
+        composeRule.onNodeWithContentDescription("计划名称 我的训练,点击重命名").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("清晨核心")
+        composeRule.onNodeWithText("确定").performClick()
+
+        composeRule.onNodeWithContentDescription("保存计划").performClick()
+        assertEquals("清晨核心", savedName)
+        assertEquals(listOf(Workout.DEFAULT_EXERCISES.first().id), savedIds)
+    }
+
+    @Test
+    fun settings_screen_toggles_audio_and_renders_version() {
+        var latestAudio: Boolean? = null
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                SettingsScreen(
+                    settings = SettingsData(audioEnabled = true),
+                    onColorTheme = {},
+                    onDarkTheme = {},
+                    onVibration = {},
+                    onAudio = { latestAudio = it },
+                    onDynamicColor = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("语音提示").performScrollTo().performClick()
+        assertEquals(false, latestAudio)
+        composeRule.onNodeWithText("INCITUS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Jethro Lai").performScrollTo().assertIsDisplayed()
+    }
+}

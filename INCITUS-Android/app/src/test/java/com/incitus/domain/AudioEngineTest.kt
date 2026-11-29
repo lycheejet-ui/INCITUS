@@ -193,4 +193,41 @@ class AudioEngineTest {
         shortEngine.onTick(exerciseState(index = 2, elapsedInPhase = 12, totalElapsed = 150))
         assertEquals(1, trackB.played.count { it == "workout_halfway" })
     }
+
+    @Test
+    fun throwing_audio_track_does_not_crash_engine() {
+        val broken = object : AudioTrack {
+            override fun play(assetName: String) {
+                throw RuntimeException("simulated codec failure")
+            }
+
+            override fun stop() {
+                throw RuntimeException("simulated stop failure")
+            }
+
+            override fun release() {
+                throw RuntimeException("simulated release failure")
+            }
+        }
+        val engine = AudioEngine(broken, broken)
+
+        engine.onTick(exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5))
+        engine.announceResume()
+        engine.stop()
+        engine.release()
+
+        assertEquals(listOf("name_jumping_jacks", "workout_resume"), engine.playedA)
+    }
+
+    @Test
+    fun skipping_directly_to_finished_does_not_play_halfway_on_finish() {
+        val f = Fixture()
+        f.engine.onTick(exerciseState(index = 0, elapsedInPhase = 0, totalElapsed = 5))
+        f.engine.onTick(
+            WorkoutState(phase = WorkoutPhase.FINISHED, elapsedInPhase = 0, phaseDurationSec = 0, totalElapsed = 785)
+        )
+
+        assertTrue(f.trackB.played.none { it == "workout_halfway" })
+        assertEquals(listOf("name_jumping_jacks", "workout_end"), f.trackA.played)
+    }
 }
