@@ -66,21 +66,33 @@ object ShareMotivation {
 object ShareCardRenderer {
 
     private const val SUB_DIR = "shared"
+    private const val MAX_CACHED_FILES = 5
 
     /** 保存到 cacheDir/shared/incitus_YYYYMMDD_HHmmss.png 并返回 content:// Uri。 */
     suspend fun saveToCache(context: Context, bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, SUB_DIR).apply { if (!exists()) mkdirs() }
+        pruneOldCacheFiles(dir)
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
             .format(java.util.Date())
         val file = File(dir, "incitus_$stamp.png")
         file.outputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                "Failed to encode share card PNG"
+            }
         }
         FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             file
         )
+    }
+
+    private fun pruneOldCacheFiles(dir: File) {
+        val existing = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        // 为即将写入的新文件预留 1 个槽位，最多保留 MAX_CACHED_FILES 张
+        existing.drop(MAX_CACHED_FILES - 1).forEach { it.delete() }
     }
 
     /**
@@ -110,9 +122,16 @@ object ShareCardRenderer {
                 }
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return@runCatching false
-                resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                val written = runCatching {
+                    val out = resolver.openOutputStream(uri) ?: return@runCatching false
+                    out.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }.getOrDefault(false)
+
+                if (!written) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    return@runCatching false
                 }
+
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
@@ -125,8 +144,12 @@ object ShareCardRenderer {
                 val dir = File(pictures, "INCITUS")
                 if (!dir.exists() && !dir.mkdirs()) return@runCatching false
                 val file = File(dir, fileName)
-                file.outputStream().use { out ->
+                val ok = file.outputStream().use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (!ok) {
+                    file.delete()
+                    return@runCatching false
                 }
                 MediaScannerConnection.scanFile(
                     context,

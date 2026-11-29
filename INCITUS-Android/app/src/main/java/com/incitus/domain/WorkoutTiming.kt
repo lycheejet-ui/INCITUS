@@ -1,5 +1,7 @@
 package com.incitus.domain
 
+import java.util.Locale
+
 /**
  * 785s 调度表构建器(§5.1)。
  *
@@ -97,6 +99,6 @@ object WorkoutTiming {
     fun formatDuration(totalSec: Int): String {
         val m = totalSec / 60
         val s = totalSec % 60
-        return "%02d:%02d".format(m, s)
+        return String.format(Locale.US, "%02d:%02d", m, s)
     }
 }

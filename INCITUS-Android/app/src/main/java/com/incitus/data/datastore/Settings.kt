@@ -5,17 +5,20 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 /**
  * 设置项(§9.4)。
  */
 data class SettingsData(
-    /** 0 = 活力橙(默认) / 1 = 海洋蓝 / 2 = 森林绿 / 3 = 罗兰紫 / 4 = 炽热红 */
+    /** 0 = 陶土橙(默认) / 1 = 雾霾蓝 / 2 = 鼠尾草绿 / 3 = 灰紫 / 4 = 燕麦 */
     val colorTheme: Int = 0,
     val useDynamicColor: Boolean = false,
     /** 0 = 关 / 1 = 弱 / 2 = 强 */
@@ -51,7 +54,11 @@ class SettingsRepository(private val context: Context) {
         val USE_DARK_THEME = intPreferencesKey("useDarkTheme")
     }
 
-    val settings: Flow<SettingsData> = context.incitusDataStore.data.map { prefs ->
+    val settings: Flow<SettingsData> = context.incitusDataStore.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs ->
         SettingsData(
             colorTheme = prefs[Keys.COLOR_THEME] ?: 0,
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
