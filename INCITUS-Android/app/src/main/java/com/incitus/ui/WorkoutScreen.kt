@@ -1,11 +1,13 @@
 package com.incitus.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -149,122 +153,136 @@ private fun IdleContent(
     val blockRests = schedule.count { it.isBlockRest }
     val blockCount = remember(plan) { plan.map { it.blockNo }.distinct().size }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(28.dp))
-
-        Text(
-            text = "INCITUS",
-            color = contentColor.copy(alpha = 0.65f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 6.sp
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "高强度间歇\n杠铃片训练",
-            color = contentColor,
-            fontSize = 34.sp,
-            lineHeight = 44.sp,
-            fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "零干扰 · 全沉浸 · 打开即练",
-            color = contentColor.copy(alpha = 0.72f),
-            fontSize = 14.sp
-        )
-
-        Spacer(Modifier.height(16.dp))
-
-        Box(
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .background(contentColor.copy(alpha = 0.14f), RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 7.dp)
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "当前计划 · $planName",
-                color = contentColor.copy(alpha = 0.92f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = contentColor.copy(alpha = 0.12f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(vertical = 22.dp, horizontal = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                StatCell("总时长", WorkoutTiming.formatDuration(totalSec), contentColor)
-                StatDivider(contentColor)
-                StatCell("动作数", "${plan.size}", contentColor)
-                StatDivider(contentColor)
-                StatCell("Block", "$blockCount", contentColor)
-            }
-        }
+                Spacer(Modifier.height(28.dp))
 
-        Spacer(Modifier.height(16.dp))
-
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = contentColor.copy(alpha = 0.10f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(18.dp)) {
                 Text(
-                    text = "本轮结构",
-                    color = contentColor.copy(alpha = 0.7f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "5s 准备 · ${plan.size} × 30s 训练 · ${shortRests} 次 15s 间歇 · ${blockRests} 次 30s Block 休息",
-                    color = contentColor,
+                    text = "INCITUS",
+                    color = contentColor.copy(alpha = 0.65f),
                     fontSize = 13.sp,
-                    lineHeight = 20.sp
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 6.sp
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "换边动作会在第 15 秒闪烁并震动提醒",
-                    color = contentColor.copy(alpha = 0.72f),
-                    fontSize = 12.sp
+                    text = "高强度间歇\n杠铃片训练",
+                    color = contentColor,
+                    fontSize = 34.sp,
+                    lineHeight = 44.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "零干扰 · 全沉浸 · 打开即练",
+                    color = contentColor.copy(alpha = 0.72f),
+                    fontSize = 14.sp
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .background(contentColor.copy(alpha = 0.14f), RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "当前计划 · $planName",
+                        color = contentColor.copy(alpha = 0.92f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = contentColor.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 22.dp, horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatCell("总时长", WorkoutTiming.formatDuration(totalSec), contentColor)
+                        StatDivider(contentColor)
+                        StatCell("动作数", "${plan.size}", contentColor)
+                        StatDivider(contentColor)
+                        StatCell("Block", "$blockCount", contentColor)
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = contentColor.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text(
+                            text = "本轮结构",
+                            color = contentColor.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "5s 准备 · ${plan.size} × 30s 训练 · ${shortRests} 次 15s 间歇 · ${blockRests} 次 30s Block 休息",
+                            color = contentColor,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "换边动作会在第 15 秒闪烁并震动提醒",
+                            color = contentColor.copy(alpha = 0.72f),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(24.dp))
+
+                PrimaryAction(
+                    label = "开始训练",
+                    contentColor = contentColor,
+                    accent = palette.work(isDark),
+                    onClick = onStart,
+                    leading = {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                )
+
+                Spacer(Modifier.height(28.dp))
             }
         }
-
-        Spacer(Modifier.weight(1f))
-
-        PrimaryAction(
-            label = "开始训练",
-            contentColor = contentColor,
-            accent = palette.work(isDark),
-            onClick = onStart,
-            leading = {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        )
-
-        Spacer(Modifier.height(34.dp))
     }
 }
 
@@ -312,6 +330,9 @@ private fun ActiveContent(
     val isRest = state.phase == WorkoutPhase.REST
     val isFinished = state.phase == WorkoutPhase.FINISHED
     var showStopConfirm by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !isFinished) { showStopConfirm = true }
+    BackHandler(enabled = isFinished) { onStop() }
 
     // 休息时提前展示下一个动作,降低认知负荷
     val displayExercise = remember(state.phase, state.currentExerciseIndex, plan) {

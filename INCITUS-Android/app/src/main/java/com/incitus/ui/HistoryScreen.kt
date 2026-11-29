@@ -43,13 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
-import com.incitus.ui.theme.IncitusPalettes
 import com.incitus.ui.theme.LocalIncitusPalette
 import com.incitus.ui.theme.LocalIsDarkTheme
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.TextStyle
-import java.util.Locale
 
 /**
  * 训练历史 + 打卡日历(F08 / F15 入口)。
@@ -70,7 +67,7 @@ fun HistoryScreen(
     val streak = remember(trainedDates) { computeStreak(trainedDates) }
     val totalMinutes = remember(history) { history.sumOf { it.durationSec } / 60 }
 
-    val today = remember { LocalDate.now() }
+    val today = remember(history) { LocalDate.now() }
     val monthState = rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
     val month = remember(monthState.value) { YearMonth.parse(monthState.value) }
 
@@ -396,7 +393,3 @@ internal fun computeStreak(dates: Set<LocalDate>, today: LocalDate = LocalDate.n
     }
     return streak
 }
-
-/** 月份英文缩写,供详情页展示。 */
-internal fun monthLabel(date: LocalDate): String =
-    date.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())

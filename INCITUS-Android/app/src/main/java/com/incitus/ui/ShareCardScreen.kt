@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,13 +18,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -46,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -84,7 +87,9 @@ fun ShareCardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graphicsLayer = rememberGraphicsLayer()
-    var busy by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var isSharing by remember { mutableStateOf(false) }
+    val busy = isSaving || isSharing
     var saveSignal by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -100,176 +105,203 @@ fun ShareCardScreen(
     // 保存到相册(Android 10+ 无需权限)
     LaunchedEffect(saveSignal) {
         if (saveSignal == 0) return@LaunchedEffect
-        busy = true
-        val bitmap = runCatching { graphicsLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
-        val saved = bitmap != null && ShareCardRenderer.saveToGallery(context, bitmap)
-        Toast.makeText(
-            context,
-            if (saved) "已保存到相册 · Pictures/INCITUS" else "保存失败,请重试",
-            Toast.LENGTH_SHORT
-        ).show()
-        busy = false
+        isSaving = true
+        try {
+            val bitmap = runCatching { graphicsLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+            val saved = bitmap != null && ShareCardRenderer.saveToGallery(context, bitmap)
+            Toast.makeText(
+                context,
+                if (saved) "已保存到相册 · Pictures/INCITUS" else "保存失败,请重试",
+                Toast.LENGTH_SHORT
+            ).show()
+        } finally {
+            isSaving = false
+        }
     }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp)
-        ) {
-            Row(
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "训练卡片",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭")
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.78f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .drawWithContent {
-                        graphicsLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(graphicsLayer)
-                    }
-            ) {
-                ShareCardContent(data = data)
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "图片仅在本地生成 · 可存相册或分享给好友",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.weight(1f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    onClick = {
-                        if (busy) return@Surface
-                        val needPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                            ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE
-                            ) != PackageManager.PERMISSION_GRANTED
-                        if (needPermission) {
-                            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            saveSignal += 1
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(58.dp)
-                        .semantics { contentDescription = "保存卡片到本地相册" }
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(7.dp))
-                        Text("保存到本地", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-
-                Surface(
-                    onClick = {
-                        if (busy) return@Surface
-                        busy = true
-                        scope.launch {
-                            runCatching {
-                                val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
-                                val uri = ShareCardRenderer.saveToCache(context, bitmap)
-                                context.startActivity(ShareCardRenderer.buildShareIntent(context, uri))
-                            }.onFailure {
-                                Toast.makeText(context, "生成卡片失败,请重试", Toast.LENGTH_SHORT).show()
-                            }
-                            busy = false
-                        }
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    color = palette.work(isDark),
-                    contentColor = contentOn(palette.work(isDark)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(58.dp)
-                        .semantics { contentDescription = "分享训练卡片到微信" }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "训练卡片",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
-                        Spacer(Modifier.width(7.dp))
-                        Text("分享到微信", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Filled.Close, contentDescription = "关闭")
+                        }
                     }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.78f)
+                            .clip(RoundedCornerShape(28.dp))
+                            .drawWithContent {
+                                graphicsLayer.record { this@drawWithContent.drawContent() }
+                                drawLayer(graphicsLayer)
+                            }
+                    ) {
+                        ShareCardContent(data = data)
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "图片仅在本地生成 · 可存相册或分享给好友",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(20.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (busy) return@Surface
+                                val needPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                if (needPermission) {
+                                    permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                } else {
+                                    saveSignal += 1
+                                }
+                            },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp)
+                                .semantics { contentDescription = "保存卡片到本地相册" }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isSaving) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(7.dp))
+                                Text("保存到本地", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        val shareContentColor = contentOn(palette.work(isDark))
+                        Surface(
+                            onClick = {
+                                if (busy) return@Surface
+                                isSharing = true
+                                scope.launch {
+                                    try {
+                                        runCatching {
+                                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                                            val uri = ShareCardRenderer.saveToCache(context, bitmap)
+                                            context.startActivity(ShareCardRenderer.buildShareIntent(context, uri))
+                                        }.onFailure {
+                                            Toast.makeText(context, "生成卡片失败,请重试", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } finally {
+                                        isSharing = false
+                                    }
+                                }
+                            },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(20.dp),
+                            color = palette.work(isDark),
+                            contentColor = shareContentColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp)
+                                .semantics { contentDescription = "分享训练卡片到微信" }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isSharing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = shareContentColor
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Filled.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(7.dp))
+                                Text("分享到微信", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Surface(
+                        onClick = onClose,
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("返回训练", fontSize = 13.sp)
+                        }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-
-            Surface(
-                onClick = onClose,
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text("返回训练", fontSize = 13.sp)
-                }
-            }
-
-            Spacer(Modifier.height(26.dp))
         }
     }
 }

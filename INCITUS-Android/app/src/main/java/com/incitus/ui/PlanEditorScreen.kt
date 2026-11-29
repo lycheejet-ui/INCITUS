@@ -3,6 +3,7 @@ package com.incitus.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -86,6 +88,7 @@ fun PlanEditorRoute(
             val plan = vm.loadPlanForEdit(planId)
             name = plan?.planName ?: "训练计划"
             exercises = Workout.fromIds(IdListCodec.decode(plan?.exerciseIds))
+                .distinctBy { it.id }
                 .ifEmpty { Workout.DEFAULT_EXERCISES }
         }
         loaded = true
@@ -147,6 +150,7 @@ fun PlanEditorScreen(
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
+                            .clickable { showRename = true }
                             .semantics { contentDescription = "计划名称 $name,点击重命名" }
                     ) {
                         Text(
@@ -167,18 +171,21 @@ fun PlanEditorScreen(
                     }
                 },
                 actions = {
+                    val canSave = items.isNotEmpty()
+                    val saveColor = if (canSave) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                     TextButton(
+                        enabled = canSave,
                         onClick = { onSave(name.ifBlank { "训练计划" }, items.map { it.id }) },
                         modifier = Modifier.semantics { contentDescription = "保存计划" }
                     ) {
                         Icon(
                             Icons.Filled.Check,
                             contentDescription = null,
-                            tint = accent,
+                            tint = saveColor,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("保存", color = accent, fontWeight = FontWeight.SemiBold)
+                        Text("保存", color = saveColor, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -194,6 +201,7 @@ fun PlanEditorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -239,71 +247,87 @@ fun PlanEditorScreen(
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            state = lazyListState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(items, key = { _, ex -> ex.id }) { index, exercise ->
-                ReorderableItem(reorderState, key = exercise.id) { isDragging ->
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { value ->
-                            if (value == SwipeToDismissBoxValue.EndToStart) {
-                                items = items.filterNot { it.id == exercise.id }
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                    )
-
-                    SwipeToDismissBox(
-                        state = dismissState,
-                        enableDismissFromStartToEnd = false,
-                        backgroundContent = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer)
-                                    .padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = "删除该动作",
-                                    tint = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
-                    ) {
-                        ExerciseEditRow(
-                            index = index,
-                            exercise = exercise,
-                            accent = accent,
-                            isDragging = isDragging,
-                            dragHandle = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .draggableHandle()
-                                        .semantics { contentDescription = "拖动排序 ${exercise.chineseName}" },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    DragHandleGlyph(
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+        if (items.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "请至少添加 1 个动作后才能保存计划",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                state = lazyListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(items, key = { _, ex -> ex.id }) { index, exercise ->
+                    ReorderableItem(reorderState, key = exercise.id) { isDragging ->
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                if (value == SwipeToDismissBoxValue.EndToStart) {
+                                    items = items.filterNot { it.id == exercise.id }
+                                    true
+                                } else {
+                                    false
                                 }
                             }
                         )
+
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = false,
+                            backgroundContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(MaterialTheme.colorScheme.errorContainer)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "删除该动作",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        ) {
+                            ExerciseEditRow(
+                                index = index,
+                                exercise = exercise,
+                                accent = accent,
+                                isDragging = isDragging,
+                                dragHandle = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .draggableHandle()
+                                            .semantics { contentDescription = "拖动排序 ${exercise.chineseName}" },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        DragHandleGlyph(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

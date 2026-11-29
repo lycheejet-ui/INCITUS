@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
+import com.incitus.domain.WorkoutTiming
 import com.incitus.ui.theme.LocalIncitusPalette
 import com.incitus.ui.theme.LocalIsDarkTheme
+import java.util.Locale
 
 /**
  * 训练历史详情页(v3.0 F15)。点击日历中已打卡的日期进入。
@@ -57,7 +60,7 @@ fun HistoryDetailScreen(
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
-    val dayRecords = records.filter { it.date == date }
+    val dayRecords = remember(records, date) { records.filter { it.date == date } }
     val totalSec = dayRecords.sumOf { it.durationSec }
     val completedCount = dayRecords.count { it.completedAll }
 
@@ -179,8 +182,11 @@ fun HistoryDetailScreen(
                             )
                         }
                         Text(
-                            text = "%d%%".format(
-                                if (record.completedAll) 100 else (record.durationSec * 100 / 785)
+                            text = String.format(
+                                Locale.US,
+                                "%d%%",
+                                if (record.completedAll) 100
+                                else (record.durationSec * 100 / WorkoutTiming.DEFAULT_TOTAL_SEC).coerceIn(0, 100)
                             ),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
