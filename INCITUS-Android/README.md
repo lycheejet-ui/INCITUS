@@ -1,6 +1,6 @@
-# INCITUS v3.2 · Android
+# INCITUS v3.1 · Android
 
-高强度间歇 + 杠铃片训练提示系统。按 `INCITUS_v3.0_Design_Document.md` 实现,并按使用反馈做了 v3.1 / v3.2 调整。`minSdk 26 / targetSdk 35`,Jetpack Compose + MVVM + UDF + Repository 架构,离线优先、零广告、零账户。
+高强度间歇 + 杠铃片训练提示系统。按 `INCITUS_v3.0_Design_Document.md` 实现，并完成了 v3.1 全套动作卡片重绘与系统性稳定性/性能优化改造。`minSdk 26 / targetSdk 35`，Jetpack Compose + MVVM + UDF + Repository 架构，离线优先、零广告、零账户。
 
 作者:**Jethro Lai**
 
@@ -15,19 +15,20 @@
 ./build.sh debug      # Debug APK
 ./build.sh release    # Release APK(R8 + 资源压缩 + release 签名)
 ./build.sh test       # 单元测试
-./build.sh all        # 测试 + 两个 APK
+./build.sh lint       # Android Lint 静态检查(abortOnError = true)
+./build.sh all        # 测试 + Lint + 两个 APK
 ```
 
 产物(`dist/`):
 
 | 类型 | 文件 | 体积 |
 |---|---|---|
-| Release | `INCITUS-v3.0-release.apk` | ≈ 4.4 MB |
-| Debug | `INCITUS-v3.0-debug.apk` | ≈ 15 MB |
+| Release | `INCITUS-v3.1-release.apk` | ≈ 3.2 MB |
+| Debug | `INCITUS-v3.1-debug.apk` | ≈ 14 MB |
 
-Release 签名使用 `keystore/incitus-release.jks`(别名 `incitus`,口令见 `keystore.properties`)。**这是自用签名,重新打包前请自行替换并妥善保管**。
+Release 签名模板见 `keystore.properties.example`。复制为 `keystore.properties` 并配置自用 `keystore/incitus-release.jks`（两者均已在 `.gitignore` 中排除）。**这是自用签名,重新打包前请自行替换并妥善保管**。
 
-Android Studio 直接打开 `INCITUS-Android/` 目录即可,`local.properties` 已指向本机 SDK。
+Android Studio 直接打开 `INCITUS-Android/` 目录即可,`local.properties` 需在本机指向有效 Android SDK。
 
 ---
 
@@ -79,7 +80,7 @@ Android Studio 直接打开 `INCITUS-Android/` 目录即可,`local.properties` �
 | F01 | 训练主引擎 | ✅ | `ui/WorkoutScreen.kt` |
 | F02 | 防漂移计时内核 | ✅ 785s 调度表 + 单调时钟 | `domain/WorkoutEngine.kt` |
 | F03 | 双轨音频引擎 | ✅ Track A/B 独立 ExoPlayer | `domain/AudioEngine.kt` |
-| F04 | 动作配图 | ✅ 17 张 WebP,`name_<prefix>` 契约 | `ui/components/ExerciseImage` |
+| F04 | 动作配图 | ✅ 17 张 WebP（`drawable-nodpi/`）+ `@DrawableRes` 编译期映射 | `ui/components/Components.kt` |
 | F05 | MD3 主题 | ✅ 5 套低饱和配色 + Dynamic Color | `ui/theme/*` |
 | F06 | ForegroundService | ✅ 常驻通知 + 暂停入口 | `service/WorkoutService.kt` |
 | F07 | Room 三表 | ✅ 历史 / 计划 / 动作定义 | `data/db/*` |
@@ -92,7 +93,7 @@ Android Studio 直接打开 `INCITUS-Android/` 目录即可,`local.properties` �
 | F15 | 历史详情页 | ✅ | `ui/HistoryDetailScreen.kt` |
 | F16 | 深色模式 | ✅ 三态 + 每套配色独立深色变体 | `ui/theme/Theme.kt` |
 | F17 | TalkBack | ✅ 关键元素 `contentDescription` | 各 Screen |
-| F18 | 单元测试 | ✅ 42 个用例,100% 通过 | `app/src/test/**` |
+| F18 | 单元测试 | ✅ 50 个用例,100% 通过 | `app/src/test/**` |
 | F19 | 真拖拽排序 | ✅ `sh.calvin:reorderable` 2.4.0 | `ui/PlanEditorScreen.kt` |
 
 ---
@@ -118,7 +119,7 @@ Block 划分:1–4 / 5–8 / 9–12 / 13–17。**Block 4 内最后两个动作(
 
 | 资源 | 位置 | 命名 |
 |---|---|---|
-| 配图 17 张 | `app/src/main/res/drawable/` | `name_<prefix>.webp` |
+| 配图 17 张 | `app/src/main/res/drawable-nodpi/` | `name_<prefix>.webp` |
 | 动作名语音 17 条 | `app/src/main/assets/audio/` | `name_<prefix>.ogg` |
 | 动作要点语音 17 条 | 同上 | `tip_<prefix>.ogg` |
 | 系统提示 15 条 | 同上 | `rest_1..3` / `countdown_1..3` / `workout_start\|halfway\|end\|resume` / `cheer_1..5` |
@@ -156,11 +157,12 @@ UI (Compose)  ← StateFlow ←  AppViewModel  ← Repository ← Room / DataSto
 ./build.sh test
 ```
 
-42 个用例:
+50 个用例:
 
-- `WorkoutEngineTest`(21)— 785s 总时长、各阶段 `lookup()`、Block 边界、换边闪烁、暂停/恢复 offset 补偿、跳过(动作→休息 / 休息→动作 / 暂停态 / 末段直接结束)、Flow 终态
-- `AudioEngineTest`(11)— 双轨事件表、重复 tick 去重、`enabled=false` 静默
+- `WorkoutEngineTest`(23)— 785s 总时长、各阶段 `lookup()`、Block 边界、换边闪烁、暂停/恢复 offset 补偿、跳过与 `wakeSignal` 即时唤醒(动作→休息 / 休息→动作 / 暂停态 / 末段清暂停结束)、Flow 终态
+- `AudioEngineTest`(13)— 双轨事件表、重复 tick 去重、`enabled=false` 静默、暂停态静音、动态半程阈值
 - `PlanRepositoryTest`(10)— id JSON 编解码、CRUD 往返、总时长重算、脏数据过滤
+- `WorkoutFormattingAndStreakTest`(4)— 阿拉伯语区域下的 ASCII 数字格式、`computeStreak` 边界与 `ShareCardStyle` 确定性
 
 ---
 

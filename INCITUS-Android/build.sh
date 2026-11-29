@@ -1,6 +1,6 @@
 #!/bin/bash
-# INCITUS v3.0 构建脚本(macOS / Linux)
-# 用法:./build.sh debug | release | test | all
+# INCITUS v3.1 构建脚本(macOS / Linux)
+# 用法:./build.sh [debug | release | test | lint | all]
 set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -29,8 +29,9 @@ case "${1:-debug}" in
   debug)   "$GRADLE" --no-daemon assembleDebug ;;
   release) "$GRADLE" --no-daemon assembleRelease ;;
   test)    "$GRADLE" --no-daemon testDebugUnitTest ;;
-  all)     "$GRADLE" --no-daemon testDebugUnitTest assembleDebug assembleRelease ;;
-  *)       echo "用法: ./build.sh [debug|release|test|all]"; exit 1 ;;
+  lint)    "$GRADLE" --no-daemon lintDebug ;;
+  all)     "$GRADLE" --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease ;;
+  *)       echo "用法: ./build.sh [debug|release|test|lint|all]"; exit 1 ;;
 esac
 
 echo ""
