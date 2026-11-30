@@ -1,8 +1,10 @@
 package com.incitus.data
 
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.incitus.data.db.AppDatabase
 import com.incitus.data.db.ExerciseDefEntity
 import com.incitus.data.repo.IdListCodec
@@ -14,7 +16,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.ZoneId
@@ -26,6 +30,12 @@ import java.time.ZoneId
 class AppDatabaseIntegrationTest {
 
     private lateinit var db: AppDatabase
+
+    @get:Rule
+    val migrationHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java
+    )
 
     @Before
     fun setUp() {
@@ -106,5 +116,48 @@ class AppDatabaseIntegrationTest {
         assertEquals(17, dao.count())
         val rows = dao.getAll()
         assertEquals((1..17).toList(), rows.map { it.id })
+    }
+
+    @Test
+    fun exported_v1_schema_creates_and_validates_cleanly() = runTest {
+        val testDbName = "incitus-schema-v1-test.db"
+        ApplicationProvider.getApplicationContext<android.content.Context>().deleteDatabase(testDbName)
+
+        migrationHelper.createDatabase(testDbName, 1).use { sqLiteDb ->
+            sqLiteDb.execSQL(
+                "INSERT INTO workout_plan (planName, exerciseIds, totalSec, updatedAt) VALUES ('SchemaTest', '[1,2]', 65, 1000)"
+            )
+            sqLiteDb.query("SELECT planName, exerciseIds, totalSec FROM workout_plan").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("SchemaTest", cursor.getString(0))
+                assertEquals("[1,2]", cursor.getString(1))
+                assertEquals(65, cursor.getInt(2))
+            }
+
+            sqLiteDb.execSQL(
+                "INSERT INTO workout_history (date, startedAt, durationSec, completedAll, noteText) VALUES ('2026-11-30', 1000, 65, 1, 'v1')"
+            )
+            sqLiteDb.query("SELECT date, durationSec, completedAll FROM workout_history").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("2026-11-30", cursor.getString(0))
+                assertEquals(65, cursor.getInt(1))
+                assertEquals(1, cursor.getInt(2))
+            }
+        }
+
+        val verified = Room.databaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            AppDatabase::class.java,
+            testDbName
+        ).allowMainThreadQueries().build()
+        try {
+            val plans = verified.planDao().observeAll().first()
+            assertEquals(listOf("SchemaTest"), plans.map { it.planName })
+            val history = verified.historyDao().observeAll().first()
+            assertEquals(listOf("2026-11-30"), history.map { it.date })
+        } finally {
+            verified.close()
+            ApplicationProvider.getApplicationContext<android.content.Context>().deleteDatabase(testDbName)
+        }
     }
 }
