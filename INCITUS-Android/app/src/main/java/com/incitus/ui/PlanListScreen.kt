@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,8 @@ fun PlanListScreen(
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
-    var pendingDelete by remember { mutableStateOf<WorkoutPlanEntity?>(null) }
+    var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val pendingDelete = pendingDeleteId?.let { id -> plans.firstOrNull { it.id == id } }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -117,7 +119,7 @@ fun PlanListScreen(
                     accent = accent,
                     onClick = { onSelectPlan(plan.id) },
                     onEdit = { onEditPlan(plan.id) },
-                    onDelete = { pendingDelete = plan }
+                    onDelete = { pendingDeleteId = plan.id }
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -170,17 +172,17 @@ fun PlanListScreen(
 
     pendingDelete?.let { plan ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteId = null },
             title = { Text("删除计划") },
             text = { Text("确定删除「${plan.planName}」吗?此操作不可撤销。") },
             confirmButton = {
                 TextButton(onClick = {
                     onDeletePlan(plan.id)
-                    pendingDelete = null
+                    pendingDeleteId = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDeleteId = null }) { Text("取消") }
             }
         )
     }

@@ -1,6 +1,7 @@
 package com.incitus
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.incitus.data.datastore.SettingsData
@@ -18,6 +19,7 @@ import com.incitus.domain.WorkoutEngine
 import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
 import com.incitus.domain.WorkoutTiming
+import com.incitus.service.WorkoutService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,7 +117,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     fun startWorkout() {
-        if (inProgress) return
+        if (inProgress || collectJob?.isActive == true) return
         collectJob?.cancel()
         audio?.release()
 
@@ -134,6 +136,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _sessionPlan.value = newEngine.exercises
         sessionStartedAt = System.currentTimeMillis()
         _lastShare.value = null
+        newEngine.startSession()
+        _state.value = newEngine.snapshot()
 
         collectJob = viewModelScope.launch {
             newEngine.start().collect { tick ->
@@ -195,6 +199,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         engine?.reset()
         audio?.release()
         audio = null
+        runCatching {
+            val app = getApplication<Application>()
+            app.stopService(Intent(app, WorkoutService::class.java))
+        }
         super.onCleared()
     }
 

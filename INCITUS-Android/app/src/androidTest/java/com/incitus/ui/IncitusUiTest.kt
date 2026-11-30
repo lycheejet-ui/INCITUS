@@ -1,13 +1,18 @@
 package com.incitus.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -213,5 +218,66 @@ class IncitusUiTest {
         assertEquals(false, latestAudio)
         composeRule.onNodeWithText("INCITUS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Jethro Lai").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun plan_editor_double_save_guard_and_state_restoration() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var saveCount = 0
+        var lastSavedName: String? = null
+        var lastSavedIds: List<Int> = emptyList()
+
+        restorationTester.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                PlanEditorScreen(
+                    planId = -1L,
+                    initialName = "原始计划",
+                    initialExercises = emptyList(),
+                    onSave = { name, ids ->
+                        saveCount++
+                        lastSavedName = name
+                        lastSavedIds = ids
+                    },
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("添加动作").performClick()
+        composeRule.onAllNodesWithText("添加").onFirst().performClick()
+        composeRule.onNodeWithText("完成").performClick()
+
+        composeRule.onNodeWithContentDescription("计划名称 原始计划,点击重命名").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("耐力强化")
+        composeRule.onNodeWithText("确定").performClick()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithText("耐力强化").assertIsDisplayed()
+        composeRule.onNodeWithText("1 个动作 · 00:35").assertIsDisplayed()
+
+        val saveBtn = composeRule.onNodeWithContentDescription("保存计划")
+        saveBtn.assertIsEnabled()
+        saveBtn.performClick()
+        saveBtn.assertIsNotEnabled()
+        assertEquals(1, saveCount)
+        assertEquals("耐力强化", lastSavedName)
+        assertEquals(listOf(Workout.DEFAULT_EXERCISES.first().id), lastSavedIds)
+    }
+
+    @Test
+    fun onboarding_renders_on_compact_viewport_without_clipping() {
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                Box(modifier = Modifier.size(320.dp, 480.dp)) {
+                    OnboardingScreen(onFinish = {})
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("欢迎使用 INCITUS").assertIsDisplayed()
+        composeRule.onNodeWithText("跳过").assertIsDisplayed()
+        composeRule.onNodeWithText("下一页").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("训练节奏").assertIsDisplayed()
     }
 }

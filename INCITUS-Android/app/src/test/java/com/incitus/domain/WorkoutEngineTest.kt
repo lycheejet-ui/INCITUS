@@ -379,4 +379,27 @@ class WorkoutEngineTest {
         assertEquals(1, snap.currentExerciseIndex)
         assertFalse(e.isPaused)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun pre_initialized_start_session_preserves_anchor_when_flow_collects() = runTest {
+        val clock = FakeClock(10_000L)
+        val e = engine(clock)
+        e.startSession()
+        val snap = e.snapshot()
+        assertEquals(WorkoutPhase.PRE_START, snap.phase)
+        assertEquals(0, snap.totalElapsed)
+
+        // Advance clock 1s before Flow collection starts; anchor must not be reset
+        clock.now = 11_000L
+        val emitted = mutableListOf<WorkoutState>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        runCurrent()
+
+        assertEquals(WorkoutPhase.PRE_START, emitted.first().phase)
+        assertEquals(1, emitted.first().totalElapsed)
+        job.cancel()
+    }
 }

@@ -51,6 +51,10 @@ class WorkoutService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         finished = false
         active = true
         if (!foregroundStarted) {
@@ -63,7 +67,7 @@ class WorkoutService : Service() {
             lastText = pendingText
             lastPaused = pendingPaused
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     /** 每秒由 UI 层推入当前状态。内容不变或服务已结束则不重复刷新，避免已结束训练再次弹出通知。 */

@@ -10,6 +10,12 @@ backup_pictures/
 generated_animated_webp/
 
 # Android / Gradle build & local secrets
+.gradle/
+.kotlin/
+local.properties
+keystore/
+keystore.properties
+.env
 INCITUS-Android/.gradle/
 INCITUS-Android/.kotlin/
 INCITUS-Android/build/

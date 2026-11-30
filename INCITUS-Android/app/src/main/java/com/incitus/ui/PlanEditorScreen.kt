@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.AppViewModel
@@ -129,19 +131,23 @@ fun PlanEditorScreen(
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
-    var name by remember { mutableStateOf(initialName) }
-    var items by remember { mutableStateOf(initialExercises) }
-    var showRename by remember { mutableStateOf(false) }
-    var showAdd by remember { mutableStateOf(false) }
+    var name by rememberSaveable(planId) { mutableStateOf(initialName) }
+    var encodedIds by rememberSaveable(planId) {
+        mutableStateOf(IdListCodec.encode(initialExercises.map { it.id }))
+    }
+    val items = remember(encodedIds) { Workout.fromIds(IdListCodec.decode(encodedIds)) }
+    var showRename by rememberSaveable(planId) { mutableStateOf(false) }
+    var showAdd by rememberSaveable(planId) { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
 
     val totalSec = remember(items) { WorkoutTiming.totalDurationSec(items) }
     val lazyListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        items = items.toMutableList().apply {
+        val reordered = items.toMutableList().apply {
             val target = to.index.coerceIn(0, (size - 1).coerceAtLeast(0))
             if (from.index in indices) add(target, removeAt(from.index))
         }
+        encodedIds = IdListCodec.encode(reordered.map { it.id })
     }
 
     Scaffold(
@@ -157,7 +163,9 @@ fun PlanEditorScreen(
                         Text(
                             text = name,
                             fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${items.size} 个动作 · ${WorkoutTiming.formatDuration(totalSec)}",
@@ -286,7 +294,9 @@ fun PlanEditorScreen(
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
                                 if (value == SwipeToDismissBoxValue.EndToStart) {
-                                    items = items.filterNot { it.id == exercise.id }
+                                    encodedIds = IdListCodec.encode(
+                                        items.filterNot { it.id == exercise.id }.map { it.id }
+                                    )
                                     true
                                 } else {
                                     false
@@ -341,7 +351,7 @@ fun PlanEditorScreen(
     }
 
     if (showRename) {
-        var draft by remember { mutableStateOf(name) }
+        var draft by rememberSaveable(showRename) { mutableStateOf(name) }
         AlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text("计划名称") },
@@ -372,7 +382,9 @@ fun PlanEditorScreen(
             accent = accent,
             onDismiss = { showAdd = false },
             onAdd = { exercise ->
-                if (items.none { it.id == exercise.id }) items = items + exercise
+                if (items.none { it.id == exercise.id }) {
+                    encodedIds = IdListCodec.encode((items + exercise).map { it.id })
+                }
             }
         )
     }
