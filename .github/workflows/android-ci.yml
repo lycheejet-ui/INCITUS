@@ -89,15 +89,28 @@ jobs:
 
       - name: Enable KVM group permissions
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 666 /dev/kvm || true
+            ls -la /dev/kvm
+          else
+            echo "KVM not present on runner; android-emulator-runner will auto-detect acceleration"
+          fi
 
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-
-      - name: Run Room & Compose UI Instrumented Tests (Gradle Managed Device)
-        run: ./gradlew --no-daemon ciApi34DebugAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+      - name: Run Room & Compose UI Instrumented Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel_6
+          working-directory: INCITUS-Android
+          disable-animations: true
+          disable-spellchecker: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
 
       - name: Upload Instrumented Test Reports & Results
         if: always()
@@ -105,6 +118,6 @@ jobs:
         with:
           name: instrumented-test-reports
           path: |
-            INCITUS-Android/app/build/reports/androidTests/managedDevice/
-            INCITUS-Android/app/build/outputs/androidTest-results/managedDevice/
+            INCITUS-Android/app/build/reports/androidTests/connected/
+            INCITUS-Android/app/build/outputs/androidTest-results/connected/
           if-no-files-found: ignore

@@ -27,7 +27,7 @@
 ### Database, CI/CD, Tests & Docs
 - 开启 Room `exportSchema = true`（保持 `version = 1`），导出 `app/schemas/com.incitus.data.db.AppDatabase/1.json` 并引入 `room-testing` `MigrationTestHelper` v1 Schema 验证测试。
 - 纯 JVM 回归单测扩充至 **58 个用例**，仪器化测试扩充至 **11 个用例**（4 个 Room In-Memory / Schema 测试 + 7 个 Compose UI 测试，含 `StateRestorationTester` 与紧凑视口测试）。
-- 升级 GitHub Actions 至 Node 24 版本（`actions/checkout@v7`、`actions/setup-java@v6`、`gradle/actions/setup-gradle@v6`、`actions/upload-artifact@v7`），新增独立 `instrumented-tests` Job 基于 Gradle Managed Devices（`ciApi34`）在 PR 与 `main` 自动运行 Room 与 Compose UI 测试，配置最小 `contents: read` 权限与 `concurrency` 取消机制。
+- 升级 GitHub Actions 至 Node 24 版本（`actions/checkout@v7`、`actions/setup-java@v6`、`gradle/actions/setup-gradle@v6`、`actions/upload-artifact@v7`、`reactivecircus/android-emulator-runner@v2`），新增独立 `instrumented-tests` Job 在 API 34 `aosp_atd` 模拟器上运行 `connectedDebugAndroidTest`（保留本地 `ciApi34` GMD 配置），配置最小 `contents: read` 权限与 `concurrency` 取消机制。
 - 将 `INCITUS-Android/build.sh` 标准化为基于 Gradle Wrapper 与系统 JDK 17，移除私有 `.toolchain/` 前提假设，对齐全部文档版本为 `v3.1`（`versionCode = 310`）并验证干净克隆离线/无内置工具链构建通过。
 
 ---

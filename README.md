@@ -98,7 +98,7 @@ cd INCITUS-Android
 # 方式 A：在已连接的模拟器或设备上运行（4 个 Room + 7 个 Compose UI 测试）
 ./gradlew --no-daemon connectedDebugAndroidTest
 
-# 方式 B：使用 Gradle Managed Devices (Pixel 6 API 34 aosp-atd，CI 同款)
+# 方式 B：本地使用 Gradle Managed Devices (ciApi34: Pixel 6 API 34 aosp-atd)
 ./gradlew --no-daemon ciApi34DebugAndroidTest
 ```
 

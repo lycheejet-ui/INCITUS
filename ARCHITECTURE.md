@@ -52,6 +52,6 @@ Compose UI Screens (WorkoutScreen / HistoryScreen / PlanListScreen / PlanEditorS
 * **背景**：现有 Room 数据库（`incitus.db` v1）已在用户侧存有数据，当前无需结构变更，但未来演进（Issue #5）需要可靠迁移基线。
 * **决策**：保持 `version = 1`，开启 `exportSchema = true` 并将 `1.json` 导出到 `app/schemas/` 纳入 Git 跟踪，在 `AppDatabaseIntegrationTest` 中引入 `MigrationTestHelper` 验证 v1 建库与读取契约，同时在 `backup_rules.xml` / `data_extraction_rules.xml` 中正确纳入 WAL/SHM 与 `datastore/`。
 
-### ADR-005：CI 采用 Node 24 Actions 与 Gradle Managed Devices 隔离仪器化 Job
-* **背景**：原单 Job CI 仅跑 JVM 单测与 Lint，且 `v4` 系列 Action 触发 Node 20 弃用警告。
-* **决策**：将 Actions 全面升级至当前支持 Node 24 的版本（`actions/checkout@v7`、`actions/setup-java@v6`、`gradle/actions/setup-gradle@v6`、`actions/upload-artifact@v7`），拆出独立的 `instrumented-tests` Job 通过 Gradle Managed Devices（`ciApi34` Pixel 6 API 34 `aosp-atd` + `swiftshader_indirect`）在 PR 与 `main` 上自动化运行 Room 与 Compose UI 测试，避免重复在普通分支每次 push 上额外消耗 KVM 模拟器分钟数。
+### ADR-005：CI 采用 Node 24 Actions 与 `android-emulator-runner@v2` 隔离仪器化 Job
+* **背景**：原单 Job CI 仅跑 JVM 单测与 Lint，且 `v4` 系列 Action 触发 Node 20 弃用警告；而直接在 GitHub Actions `ubuntu-latest` 上使用 Gradle Managed Devices 快照建库易因无头快照异常退出而失败。
+* **决策**：将 Actions 全面升级至当前支持 Node 24 的版本（`actions/checkout@v7`、`actions/setup-java@v6`、`gradle/actions/setup-gradle@v6`、`actions/upload-artifact@v7`、`reactivecircus/android-emulator-runner@v2`），拆出独立的 `instrumented-tests` Job 在 API 34 `aosp_atd`（`swiftshader_indirect`）上运行 `connectedDebugAndroidTest`，同时保留 `app/build.gradle.kts` 中的 `ciApi34` GMD 配置供本地调试使用。

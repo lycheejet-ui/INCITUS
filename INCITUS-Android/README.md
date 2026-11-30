@@ -156,7 +156,7 @@ cd INCITUS-Android
 
 ## 8. 模拟器验证范围与局限性
 
-目前自动化仪器化测试与手工冒烟已在 **Android 模拟器（`Medium_Phone_API_37.0(AVD) - 17`，1080×2400）及 GitHub Actions `ciApi34`（aosp-atd API 34）** 验证完成：
+目前自动化仪器化测试与手工冒烟已在 **Android 模拟器（`Medium_Phone_API_37.0(AVD) - 17`，1080×2400）及 GitHub Actions `aosp_atd`（API 34）** 验证完成：
 * 首次引导、延迟通知权限、计时/暂停/跳过/取消、前台服务通知撤下、R8 Release 编译均在模拟器环境表现正常。
 * **真机实测尚未完成**（见 Issue #1）：物理扬声器/蓝牙音频焦点、真实震动马达手感、国产 OEM 后台策略及系统 Sharesheet/相册落盘仍需在真实 Android 手机上回归验收。
 
