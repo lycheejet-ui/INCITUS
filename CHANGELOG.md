@@ -1,32 +1,40 @@
 # Changelog
 
-## [3.1.0-modernization] - 2026-11-29
+## [3.1.0-modernization] - 2026-11-30
+
+### Security & Governance
+- 将 GitHub 仓库可见性修正为 `PRIVATE`，并在可达 Git 历史全量扫描确认零签名私钥、密钥与本地 APK 泄漏后进一步加固 `.gitignore`。
+- 明确本地签名与未来 Tag 自动发布的隔离策略（`keystore.properties.example` 模板入库，CI 执行未签名 `assembleRelease` 验证 R8/Shrink）。
 
 ### Fixed
-- **WorkoutService / MainActivity**：修复训练结束 (`FINISHED`) 后状态微调意外重新弹出常驻通知的生命周期竞争；新增 Android 13+ `POST_NOTIFICATIONS` 显式权限检查以消除 Lint Error；训练期间开启 `view.keepScreenOn` 防止屏幕息屏；延迟至首次引导结束后请求通知权限并修复深色模式冷启动白屏闪烁；修复配置变更重建 Activity 时误杀前台服务与重复弹出分享卡。
-- **AppViewModel / WorkoutEngine / AudioEngine**：
-  - 通过 `combine(_settings, _plans)` 消除重复订阅并实时同步激活计划，新增 `_sessionPlan` 锁定进行中的训练动作列表；
-  - 新增 `AppViewModel.onCleared()` 释放 ExoPlayer 实例，防止进程/Activity 重建资源泄漏；
-  - 为 `WorkoutEngine` 引入 `synchronized` 状态锁与 `Channel.CONFLATED` `wakeSignal`，使暂停、恢复、跳过实现毫秒级即时唤醒且并发安全；在暂停态跳过最后一段完成训练时正确清除 `isPaused` 状态；
-  - 为 `AudioEngine` 增加 `state.isPaused` 保护、音轨异常 `runCatching` 隔离与可配置的 `halfwaySec`，支持短自定义计划的准确半程提示。
-- **PlanEditorScreen / UI**：新增防连击 `isSaving` 锁防止重复创建计划，补全 `BackHandler` 二次确认与大小屏无障碍适配。
-- **Data & Storage**：为 DataStore 增加 `IOException` 兜底恢复；修正 `backup_rules.xml` 与 `data_extraction_rules.xml` 以正确覆盖 Room WAL/SHM 与 `datastore/`；`ShareCardRenderer` 增加分享缓存淘汰（最多保留 5 张）与 MediaStore `IS_PENDING` 写入失败清理；时长与时间格式化统一锁定 `Locale.US` 避免非 ASCII 数字。
-- **UI/UX & Accessibility**：为训练进行中补充 `BackHandler` 二次确认防误退；修复引导页 `BackHandler` 及小屏/大字号下的可滚动适配；支持点击计划编辑器标题重命名、空计划禁止保存提示及自定义计划去重加载；拆分子按钮独立加载态；提升设置页开关的整行无障碍语义并修复大字号文字截断。
+- **WorkoutService / MainActivity / AppViewModel**：
+  - 将 `WorkoutService.onStartCommand` 改为 `START_NOT_STICKY` 并拦截 `intent == null` 空重启；`AppViewModel.onCleared()` 主动停止残余 `WorkoutService`，避免异常退出后遗留僵尸前台通知；
+  - `AppViewModel.startWorkout()` 同步完成 `startSession()` + 快照写入并用 `inProgress || collectJob?.isActive == true` 防重入，消除极速双击触发并发会话窗口；
+  - 修复训练结束（`FINISHED`）后通知复现竞争，补全 Android 13+ `POST_NOTIFICATIONS` 检查与引导页结束后延迟请求，开启 `keepScreenOn`，通过 `rememberUpdatedState` 防止配置重建误杀服务，并以 `rememberSaveable` 防止 `ShareCardScreen` 重开；
+  - 通过 `combine(_settings, _plans)` 去重订阅实时同步激活计划，新增 `_sessionPlan` 隔离进行中的训练，并在 `onCleared()` 释放 `ExoPlayer` 实例；
+  - 为 `WorkoutEngine` 引入 `synchronized(lock)` 与 `Channel.CONFLATED` `wakeSignal`；为 `AudioEngine` 增加 `state.isPaused` 保护、`runCatching` 音轨容错及自定义计划 `halfwaySec`。
+- **UI/UX & State Restoration**：
+  - `PlanEditorScreen` 使用 `rememberSaveable(planId)` 保持未保存的计划名称与动作列表跨越屏幕旋转/配置重建，叠加 `isSaving` 防双击保存与 TopAppBar 标题溢出省略；
+  - `OnboardingScreen` 为每一页引入 `BoxWithConstraints` + `verticalScroll`，修复紧凑小屏或大字号下内容裁剪；
+  - `WorkoutScreen` 放弃训练弹窗与 `PlanListScreen` 删除确认弹窗改用 `rememberSaveable` 保持弹窗状态；补充全链路 `BackHandler` 与 TalkBack 语义描述。
+- **Data & Storage**：
+  - DataStore `IOException` 兜底恢复；修正 `backup_rules.xml` 与 `data_extraction_rules.xml`；`ShareCardRenderer` 缓存上限淘汰（最多保留 5 张）与 MediaStore `IS_PENDING` 写入失败清理；统一 `Locale.US` 格式化。
 
 ### Performance
-- 将 17 张 1376×768 动作教学 WebP 从 `res/drawable/` 迁至 `res/drawable-nodpi/`，消除高密度屏幕上的非预期位图倍率放大。
+- 将 17 张 1376×768 动作教学 WebP 从 `res/drawable/` 迁至 `res/drawable-nodpi/`。
 - `ExerciseImage` 从 `AndroidView(ImageView)` + `resources.getIdentifier` 重构为纯 Compose `Image` + 编译期 `@DrawableRes` 查找。
 
-### Tooling, Tests & Docs
-- 纯 JVM 回归单测扩充至 **57 个用例**，并新增 **3 个 Room In-Memory 集成测试**与 **5 个 Compose UI 自动化测试**（在 Android 17 API 37 模拟器通过全部 8 项 `connectedDebugAndroidTest`）。
-- 开启 `lint { abortOnError = true; checkReleaseBuilds = true }`，为 `build.sh` 新增 `lint` 命令，CI Workflow（`.github/workflows/android-ci.yml`）覆盖单测、Lint、Debug 与无签名 Release 编译。
-- 建立 Git 基线管理（`main` + `refactor/modernization`）、安全 `.gitignore`、`keystore.properties.example`、GitHub Actions CI (`.github/workflows/android-ci.yml`) 及项目文档 (`README.md` / `ARCHITECTURE.md` / `CHANGELOG.md`)。
+### Database, CI/CD, Tests & Docs
+- 开启 Room `exportSchema = true`（保持 `version = 1`），导出 `app/schemas/com.incitus.data.db.AppDatabase/1.json` 并引入 `room-testing` `MigrationTestHelper` v1 Schema 验证测试。
+- 纯 JVM 回归单测扩充至 **58 个用例**，仪器化测试扩充至 **11 个用例**（4 个 Room In-Memory / Schema 测试 + 7 个 Compose UI 测试，含 `StateRestorationTester` 与紧凑视口测试）。
+- 升级 GitHub Actions 至 Node 24 版本（`actions/checkout@v7`、`actions/setup-java@v6`、`gradle/actions/setup-gradle@v6`、`actions/upload-artifact@v7`），新增独立 `instrumented-tests` Job 基于 Gradle Managed Devices（`ciApi34`）在 PR 与 `main` 自动运行 Room 与 Compose UI 测试，配置最小 `contents: read` 权限与 `concurrency` 取消机制。
+- 将 `INCITUS-Android/build.sh` 标准化为基于 Gradle Wrapper 与系统 JDK 17，移除私有 `.toolchain/` 前提假设，对齐全部文档版本为 `v3.1`（`versionCode = 310`）并验证干净克隆离线/无内置工具链构建通过。
 
 ---
 
 ## [3.1.0] - 2026-11-07
 - 彻底重绘全部 17 套动作双姿态矢量示范卡（统一现代渐变寸头、深碳黑轮廓跑鞋、标准 10kg 杠铃片与运动生物力学校准），背景纯白化并压缩为轻量 WebP。
-- 应用版本号升级为 `3.1`（`versionCode = 310`），产出 Release APK（3.2 MB）与 Debug APK（14 MB）。
+- 应用版本号升级为 `3.1`（`versionCode = 310`）。
 
 ## [3.0.0] - 2026-10-22
 - 基于 `INCITUS_v3.0_Design_Document.md` 完成 785s 引擎、双轨音频、Room 三表、自定义计划 CRUD 与真拖拽排序、深色模式、莫兰迪配色与随机分享卡片。
