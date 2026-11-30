@@ -38,21 +38,28 @@ select_jdk17() {
   fi
 
   if command -v java >/dev/null 2>&1; then
-    local sys_java sys_maj
+    local sys_java sys_maj sys_home
     sys_java="$(command -v java)"
     sys_maj="$(java_major_of "$sys_java" || echo 0)"
     if [ "$sys_maj" -ge 17 ] 2>/dev/null; then
+      sys_home="$("$sys_java" -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java\.home = / {print $2; exit}')"
+      if [ -n "$sys_home" ]; then
+        export JAVA_HOME="$sys_home"
+      fi
       return 0
     fi
   fi
 
   if [ -x /usr/libexec/java_home ]; then
-    local mac_jdk
-    mac_jdk="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+    local mac_jdk mac_maj
+    mac_jdk="$(/usr/libexec/java_home -v 17 -F 2>/dev/null || true)"
     if [ -n "$mac_jdk" ] && [ -x "$mac_jdk/bin/java" ]; then
-      export JAVA_HOME="$mac_jdk"
-      export PATH="$JAVA_HOME/bin:$PATH"
-      return 0
+      mac_maj="$(java_major_of "$mac_jdk/bin/java" || echo 0)"
+      if [ "$mac_maj" -ge 17 ] 2>/dev/null; then
+        export JAVA_HOME="$mac_jdk"
+        export PATH="$JAVA_HOME/bin:$PATH"
+        return 0
+      fi
     fi
   fi
 
