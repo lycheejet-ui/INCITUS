@@ -83,6 +83,15 @@ android {
             isReturnDefaultValues = true
             isIncludeAndroidResources = false
         }
+        managedDevices {
+            localDevices {
+                create("ciApi34") {
+                    device = "Pixel 6"
+                    apiLevel = 34
+                    systemImageSource = "aosp-atd"
+                }
+            }
+        }
     }
 
     lint {
