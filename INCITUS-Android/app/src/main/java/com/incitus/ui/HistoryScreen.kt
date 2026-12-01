@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -169,7 +168,6 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
                                     .heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -258,8 +256,9 @@ private fun DayCell(
     }
     Box(
         modifier = Modifier
-            .fillMaxSize()
-            .clip(CircleShape)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .then(if (trained) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics {
                 contentDescription = buildString {
