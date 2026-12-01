@@ -28,8 +28,10 @@ interface WorkoutRepository {
 
 class WorkoutRepositoryImpl(
     private val dao: WorkoutHistoryDao,
-    private val zoneId: ZoneId = ZoneId.systemDefault()
+    private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
 ) : WorkoutRepository {
+
+    constructor(dao: WorkoutHistoryDao, zoneId: ZoneId) : this(dao, { zoneId })
 
     override fun observeHistory(): Flow<List<WorkoutHistoryEntity>> = dao.observeAll()
 
@@ -45,7 +47,7 @@ class WorkoutRepositoryImpl(
         completedAll: Boolean,
         note: String?
     ): Long {
-        val date = Instant.ofEpochMilli(startedAt).atZone(zoneId).toLocalDate().toString()
+        val date = Instant.ofEpochMilli(startedAt).atZone(zoneIdProvider()).toLocalDate().toString()
         return dao.insert(
             WorkoutHistoryEntity(
                 date = date,

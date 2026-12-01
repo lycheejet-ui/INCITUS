@@ -1,14 +1,9 @@
 package com.incitus
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -38,20 +33,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.incitus.data.datastore.SettingsData
 import com.incitus.domain.WorkoutPhase
-import com.incitus.service.WorkoutService
 import com.incitus.ui.HistoryDetailScreen
 import com.incitus.ui.HistoryScreen
 import com.incitus.ui.OnboardingScreen
@@ -74,7 +66,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
 
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -122,17 +113,6 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent?.action == WorkoutService.ACTION_TOGGLE_PAUSE) {
-            vm.togglePause()
         }
     }
 
@@ -193,7 +173,6 @@ private fun IncitusRoot(
     val workoutRunning = state.phase == WorkoutPhase.PRE_START ||
         state.phase == WorkoutPhase.EXERCISE ||
         state.phase == WorkoutPhase.REST
-    val latestRunning by rememberUpdatedState(workoutRunning)
 
     val view = LocalView.current
     DisposableEffect(workoutRunning) {
@@ -218,59 +197,6 @@ private fun IncitusRoot(
         } else {
             plans.firstOrNull { it.id == settings.preferredPlanId }?.planName ?: "内置默认计划"
         }
-    }
-
-    // ---------------- 前台服务生命周期 ----------------
-    val context = LocalContext.current
-    var service by remember { mutableStateOf<WorkoutService?>(null) }
-
-    DisposableEffect(workoutRunning) {
-        if (!workoutRunning) {
-            return@DisposableEffect onDispose {}
-        }
-        val intent = Intent(context, WorkoutService::class.java)
-        runCatching { ContextCompat.startForegroundService(context, intent) }
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                service = (binder as? WorkoutService.LocalBinder)?.service
-            }
-
-            override fun onServiceDisconnected(name: ComponentName?) {
-                service = null
-            }
-        }
-        val bound = runCatching {
-            context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
-        }.getOrDefault(false)
-
-        onDispose {
-            if (bound) runCatching { context.unbindService(connection) }
-            // Activity 因配置变更重建时 workoutRunning 仍为 true，保持前台服务存活，避免被意外停止
-            if (!latestRunning) {
-                service?.finish()
-                runCatching { context.stopService(intent) }
-            }
-            service = null
-        }
-    }
-
-    LaunchedEffect(state, service, workoutRunning, displayPlan) {
-        if (!workoutRunning) return@LaunchedEffect
-        val svc = service ?: return@LaunchedEffect
-        val title = when (state.phase) {
-            WorkoutPhase.REST -> "休息 ${state.remainingInPhase}s"
-            WorkoutPhase.PRE_START -> "准备开始"
-            else -> state.currentExercise.chineseName
-        }
-        val text = when (state.phase) {
-            WorkoutPhase.REST -> {
-                val next = displayPlan.getOrNull(state.currentExerciseIndex + 1)
-                if (next != null) "下一个:${next.chineseName}" else "即将进入下一个动作"
-            }
-            WorkoutPhase.PRE_START -> "第一个动作:${displayPlan.firstOrNull()?.chineseName ?: ""}"
-            else -> "剩余 ${state.remainingInPhase}s · Block ${state.currentBlock}"
-        }
-        svc.update(title, text, state.isPaused)
     }
 
     // ---------------- 主体 ----------------

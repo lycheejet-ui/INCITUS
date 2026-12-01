@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,8 +22,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.incitus.data.datastore.SettingsData
+import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.domain.Workout
 import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
@@ -32,6 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 
 /**
  * Jetpack Compose 关键页面与交互 UI 自动化测试。
@@ -279,5 +285,104 @@ class IncitusUiTest {
         composeRule.onNodeWithText("跳过").assertIsDisplayed()
         composeRule.onNodeWithText("下一页").assertIsDisplayed().performClick()
         composeRule.onNodeWithText("训练节奏").assertIsDisplayed()
+    }
+
+    @Test
+    fun plan_editor_add_then_swipe_delete_preserves_new_item() {
+        val initial = Workout.DEFAULT_EXERCISES.take(2)
+        val third = Workout.DEFAULT_EXERCISES[2]
+        var savedIds: List<Int> = emptyList()
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                PlanEditorScreen(
+                    planId = 1L,
+                    initialName = "回归计划",
+                    initialExercises = initial,
+                    onSave = { _, ids -> savedIds = ids },
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("添加动作").performClick()
+        composeRule.onAllNodesWithText("添加").onFirst().performClick()
+        composeRule.onNodeWithText("完成").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNode(
+            hasContentDescription("第 1 个动作,", substring = true)
+        ).performTouchInput {
+            swipeLeft()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("保存计划").performClick()
+        assertEquals(listOf(initial[1].id, third.id), savedIds)
+    }
+
+    @Test
+    fun plan_editor_dirty_back_prompts_and_respects_cancel_and_discard() {
+        var backCount = 0
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                PlanEditorScreen(
+                    planId = 2L,
+                    initialName = "原始计划",
+                    initialExercises = Workout.DEFAULT_EXERCISES.take(1),
+                    onSave = { _, _ -> },
+                    onBack = { backCount++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("计划名称 原始计划,点击重命名").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("修改后计划")
+        composeRule.onNodeWithText("确定").performClick()
+
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithText("放弃未保存的修改?").assertIsDisplayed()
+        composeRule.onNodeWithText("继续编辑").performClick()
+        composeRule.onNodeWithText("修改后计划").assertIsDisplayed()
+        assertEquals(0, backCount)
+
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithText("放弃").performClick()
+        assertEquals(1, backCount)
+    }
+
+    @Test
+    fun history_day_cell_opens_detail_with_accessible_touch_target() {
+        val today = LocalDate.now()
+        var openedDate: String? = null
+
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                HistoryScreen(
+                    history = listOf(
+                        WorkoutHistoryEntity(
+                            id = 1L,
+                            date = today.toString(),
+                            startedAt = 1_792_650_000_000L,
+                            durationSec = 785,
+                            completedAll = true
+                        )
+                    ),
+                    onOpenDetail = { openedDate = it }
+                )
+            }
+        }
+
+        val todayNode = composeRule.onNodeWithContentDescription("${today.dayOfMonth} 日,已训练,今天")
+        todayNode.assertIsDisplayed()
+        val bounds = todayNode.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected DayCell height >= 48.dp, got ${bounds.bottom - bounds.top}",
+            (bounds.bottom - bounds.top) >= 48.dp
+        )
+
+        todayNode.performClick()
+        assertEquals(today.toString(), openedDate)
     }
 }

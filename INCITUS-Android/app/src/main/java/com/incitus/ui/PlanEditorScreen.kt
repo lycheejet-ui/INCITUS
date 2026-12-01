@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,25 +126,38 @@ fun PlanEditorScreen(
     onSave: (String, List<Int>) -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler(onBack = onBack)
-
     val palette = LocalIncitusPalette.current
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
+    val initialEncodedIds = remember(planId, initialExercises) {
+        IdListCodec.encode(initialExercises.map { it.id })
+    }
     var name by rememberSaveable(planId) { mutableStateOf(initialName) }
     var encodedIds by rememberSaveable(planId) {
-        mutableStateOf(IdListCodec.encode(initialExercises.map { it.id }))
+        mutableStateOf(initialEncodedIds)
     }
     val items = remember(encodedIds) { Workout.fromIds(IdListCodec.decode(encodedIds)) }
+    val currentItems by rememberUpdatedState(items)
     var showRename by rememberSaveable(planId) { mutableStateOf(false) }
     var showAdd by rememberSaveable(planId) { mutableStateOf(false) }
+    var showDiscardConfirm by rememberSaveable(planId) { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = name.trim() != initialName.trim() || encodedIds != initialEncodedIds
+    val handleBack: () -> Unit = {
+        if (hasUnsavedChanges && !isSaving) {
+            showDiscardConfirm = true
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(onBack = handleBack)
 
     val totalSec = remember(items) { WorkoutTiming.totalDurationSec(items) }
     val lazyListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val reordered = items.toMutableList().apply {
+        val reordered = currentItems.toMutableList().apply {
             val target = to.index.coerceIn(0, (size - 1).coerceAtLeast(0))
             if (from.index in indices) add(target, removeAt(from.index))
         }
@@ -175,7 +189,7 @@ fun PlanEditorScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = handleBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -295,7 +309,7 @@ fun PlanEditorScreen(
                             confirmValueChange = { value ->
                                 if (value == SwipeToDismissBoxValue.EndToStart) {
                                     encodedIds = IdListCodec.encode(
-                                        items.filterNot { it.id == exercise.id }.map { it.id }
+                                        currentItems.filterNot { it.id == exercise.id }.map { it.id }
                                     )
                                     true
                                 } else {
@@ -385,6 +399,23 @@ fun PlanEditorScreen(
                 if (items.none { it.id == exercise.id }) {
                     encodedIds = IdListCodec.encode((items + exercise).map { it.id })
                 }
+            }
+        )
+    }
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("放弃未保存的修改?") },
+            text = { Text("当前对计划的更改尚未保存，返回后将丢失。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardConfirm = false
+                    onBack()
+                }) { Text("放弃") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) { Text("继续编辑") }
             }
         )
     }

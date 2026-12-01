@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -42,7 +41,11 @@ private val Context.incitusDataStore: DataStore<Preferences> by preferencesDataS
     name = "incitus_settings"
 )
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>
+) {
+
+    constructor(context: Context) : this(context.incitusDataStore)
 
     private object Keys {
         val COLOR_THEME = intPreferencesKey("colorTheme")
@@ -54,21 +57,24 @@ class SettingsRepository(private val context: Context) {
         val USE_DARK_THEME = intPreferencesKey("useDarkTheme")
     }
 
-    val settings: Flow<SettingsData> = context.incitusDataStore.data
-        .catch { e ->
-            if (e is IOException) emit(emptyPreferences()) else throw e
-        }
+    @Volatile
+    private var lastKnown: SettingsData = SettingsData()
+
+    val settings: Flow<SettingsData> = dataStore.data
         .map { prefs ->
-        SettingsData(
-            colorTheme = prefs[Keys.COLOR_THEME] ?: 0,
-            useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
-            vibrationLevel = prefs[Keys.VIBRATION_LEVEL] ?: 2,
-            audioEnabled = prefs[Keys.AUDIO_ENABLED] ?: true,
-            hasShownOnboarding = prefs[Keys.HAS_SHOWN_ONBOARDING] ?: false,
-            preferredPlanId = prefs[Keys.PREFERRED_PLAN_ID] ?: -1L,
-            useDarkTheme = prefs[Keys.USE_DARK_THEME] ?: 0
-        )
-    }
+            SettingsData(
+                colorTheme = prefs[Keys.COLOR_THEME] ?: 0,
+                useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+                vibrationLevel = prefs[Keys.VIBRATION_LEVEL] ?: 2,
+                audioEnabled = prefs[Keys.AUDIO_ENABLED] ?: true,
+                hasShownOnboarding = prefs[Keys.HAS_SHOWN_ONBOARDING] ?: false,
+                preferredPlanId = prefs[Keys.PREFERRED_PLAN_ID] ?: -1L,
+                useDarkTheme = prefs[Keys.USE_DARK_THEME] ?: 0
+            ).also { lastKnown = it }
+        }
+        .catch { e ->
+            if (e is IOException) emit(lastKnown) else throw e
+        }
 
     suspend fun setColorTheme(value: Int) = edit { it[Keys.COLOR_THEME] = value }
 
@@ -85,6 +91,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun setUseDarkTheme(value: Int) = edit { it[Keys.USE_DARK_THEME] = value }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.incitusDataStore.edit { block(it) }
+        dataStore.edit { block(it) }
     }
 }

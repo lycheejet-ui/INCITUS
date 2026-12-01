@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.random.Random
 
@@ -14,6 +15,7 @@ interface AudioTrack {
     fun play(assetName: String)
     fun stop()
     fun release()
+    fun isActive(): Boolean = false
 }
 
 /**
@@ -57,6 +59,13 @@ class ExoAudioTrack(context: Context) : AudioTrack {
     override fun release() {
         runCatching { player?.release() }
         player = null
+    }
+
+    override fun isActive(): Boolean {
+        val p = player ?: return false
+        return p.isPlaying ||
+            p.playbackState == Player.STATE_BUFFERING ||
+            (p.playbackState == Player.STATE_READY && p.playWhenReady)
     }
 }
 
@@ -161,6 +170,11 @@ class AudioEngine(
         if (!enabled) return
         playA("workout_resume")
     }
+
+    /** 任一音轨仍在加载或播报时返回 true。 */
+    fun isActive(): Boolean =
+        runCatching { trackA.isActive() }.getOrDefault(false) ||
+            runCatching { trackB.isActive() }.getOrDefault(false)
 
     fun release() {
         runCatching { trackA.release() }

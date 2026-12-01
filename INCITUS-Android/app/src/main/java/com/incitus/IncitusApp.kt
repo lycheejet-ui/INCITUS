@@ -10,6 +10,7 @@ import com.incitus.data.repo.PlanRepositoryImpl
 import com.incitus.data.repo.WorkoutRepository
 import com.incitus.data.repo.WorkoutRepositoryImpl
 import com.incitus.domain.Workout
+import com.incitus.service.WorkoutSessionBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,7 @@ class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val workoutRepository: WorkoutRepository = WorkoutRepositoryImpl(database.historyDao())
     val planRepository: PlanRepository = PlanRepositoryImpl(database.planDao())
+    val workoutSessionBridge: WorkoutSessionBridge = WorkoutSessionBridge()
 }
 
 class IncitusApp : Application() {

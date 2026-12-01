@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -168,7 +169,8 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f),
+                                    .aspectRatio(1f)
+                                    .heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (day != null) {
@@ -256,9 +258,8 @@ private fun DayCell(
     }
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .fillMaxSize()
             .clip(CircleShape)
-            .background(bg)
             .then(if (trained) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics {
                 contentDescription = buildString {
@@ -269,12 +270,20 @@ private fun DayCell(
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "$day",
-            fontSize = 12.sp,
-            fontWeight = if (trained || isToday) FontWeight.Bold else FontWeight.Normal,
-            color = fg
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(bg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "$day",
+                fontSize = 12.sp,
+                fontWeight = if (trained || isToday) FontWeight.Bold else FontWeight.Normal,
+                color = fg
+            )
+        }
     }
 }
 

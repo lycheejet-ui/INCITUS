@@ -24,7 +24,7 @@ android {
         versionName = "3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
-        resourceConfigurations += listOf("zh", "en")
+        resourceConfigurations += listOf("zh")
     }
 
     signingConfigs {

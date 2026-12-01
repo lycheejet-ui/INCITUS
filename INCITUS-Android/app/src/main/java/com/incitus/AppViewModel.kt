@@ -2,6 +2,8 @@ package com.incitus
 
 import android.app.Application
 import android.content.Intent
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.incitus.data.datastore.SettingsData
@@ -20,15 +22,20 @@ import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
 import com.incitus.domain.WorkoutTiming
 import com.incitus.service.WorkoutService
+import com.incitus.service.formatWorkoutNotification
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 全局唯一 ViewModel,承载训练状态、设置、计划与历史。
@@ -41,6 +48,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepo = container.settingsRepository
     private val planRepo = container.planRepository
     private val workoutRepo = container.workoutRepository
+    private val sessionBridge = container.workoutSessionBridge
 
     private val _state = MutableStateFlow(WorkoutState())
     val state: StateFlow<WorkoutState> = _state.asStateFlow()
@@ -68,9 +76,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var engine: WorkoutEngine? = null
     private var audio: AudioEngine? = null
     private var collectJob: Job? = null
+    private var audioReleaseJob: Job? = null
     private var sessionStartedAt: Long = 0L
 
     init {
+        sessionBridge.registerTogglePauseHandler { togglePause() }
         viewModelScope.launch {
             settingsRepo.settings.collect { s ->
                 _settings.value = s
@@ -78,10 +88,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            planRepo.observePlans().collect { _plans.value = it }
+            planRepo.observePlans()
+                .catch { e -> Log.e(TAG, "Failed to observe plans", e) }
+                .collect { _plans.value = it }
         }
         viewModelScope.launch {
-            workoutRepo.observeHistory().collect { _history.value = it }
+            workoutRepo.observeHistory()
+                .catch { e -> Log.e(TAG, "Failed to observe history", e) }
+                .collect { _history.value = it }
         }
         viewModelScope.launch {
             combine(
@@ -96,6 +110,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal companion object {
+        private const val TAG = "AppViewModel"
+        private const val AUDIO_RELEASE_INITIAL_DELAY_MS = 500L
+        private const val AUDIO_RELEASE_POLL_MS = 250L
+        private const val AUDIO_RELEASE_MAX_WAIT_MS = 10_000L
+
         fun resolveActivePlan(
             planId: Long,
             allPlans: List<WorkoutPlanEntity>
@@ -119,34 +138,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun startWorkout() {
         if (inProgress || collectJob?.isActive == true) return
         collectJob?.cancel()
+        audioReleaseJob?.cancel()
+        audioReleaseJob = null
         audio?.release()
+        audio = null
 
         val plan = _activePlan.value.ifEmpty { Workout.DEFAULT_EXERCISES }
         val newEngine = WorkoutEngine(plan)
         val app = getApplication<Application>()
-        audio = AudioEngine(
+        val sessionAudio = AudioEngine(
             trackA = ExoAudioTrack(app),
             trackB = ExoAudioTrack(app),
             halfwaySec = (newEngine.totalDurationSec / 2).coerceAtLeast(1)
         ).apply {
             enabled = _settings.value?.audioEnabled ?: true
         }
+        audio = sessionAudio
 
         engine = newEngine
         _sessionPlan.value = newEngine.exercises
         sessionStartedAt = System.currentTimeMillis()
         _lastShare.value = null
         newEngine.startSession()
-        _state.value = newEngine.snapshot()
+        val initial = newEngine.snapshot()
+        _state.value = initial
+        sessionBridge.updateNotification(formatWorkoutNotification(initial, newEngine.exercises))
+        runCatching {
+            ContextCompat.startForegroundService(app, Intent(app, WorkoutService::class.java))
+        }.onFailure { e ->
+            Log.w(TAG, "Unable to start foreground WorkoutService", e)
+        }
 
         collectJob = viewModelScope.launch {
+            var persisted = false
             newEngine.start().collect { tick ->
                 _state.value = tick
-                audio?.onTick(tick)
-                if (tick.phase == WorkoutPhase.FINISHED) {
+                sessionAudio.onTick(tick)
+                val snap = formatWorkoutNotification(tick, newEngine.exercises)
+                if (snap.active) {
+                    sessionBridge.updateNotification(snap)
+                } else {
+                    sessionBridge.clearNotification()
+                }
+                if (tick.phase == WorkoutPhase.FINISHED && !persisted) {
+                    persisted = true
+                    if (engine === newEngine) engine = null
                     persistCompletion(tick, newEngine.exercises)
+                    scheduleAudioRelease(sessionAudio)
                 }
             }
+        }
+    }
+
+    private fun scheduleAudioRelease(target: AudioEngine) {
+        audioReleaseJob?.cancel()
+        if (!target.enabled) {
+            target.release()
+            if (audio === target) audio = null
+            return
+        }
+        audioReleaseJob = viewModelScope.launch {
+            delay(AUDIO_RELEASE_INITIAL_DELAY_MS)
+            var waited = AUDIO_RELEASE_INITIAL_DELAY_MS
+            while (waited < AUDIO_RELEASE_MAX_WAIT_MS && target.isActive()) {
+                delay(AUDIO_RELEASE_POLL_MS)
+                waited += AUDIO_RELEASE_POLL_MS
+            }
+            target.release()
+            if (audio === target) audio = null
         }
     }
 
@@ -177,10 +236,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun stopWorkout() {
         collectJob?.cancel()
         collectJob = null
+        audioReleaseJob?.cancel()
+        audioReleaseJob = null
         engine?.reset()
         engine = null
         audio?.release()
         audio = null
+        sessionBridge.clearNotification()
         _sessionPlan.value = null
         _lastShare.value = null
         _state.value = WorkoutState()
@@ -195,7 +257,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        sessionBridge.registerTogglePauseHandler(null)
+        sessionBridge.clearNotification()
         collectJob?.cancel()
+        audioReleaseJob?.cancel()
         engine?.reset()
         audio?.release()
         audio = null
@@ -207,11 +272,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun persistCompletion(tick: WorkoutState, plan: List<Exercise>) {
-        workoutRepo.recordCompletion(
-            startedAt = sessionStartedAt,
-            duration = tick.totalElapsed,
-            completedAll = true
-        )
+        withContext(NonCancellable) {
+            runCatching {
+                workoutRepo.recordCompletion(
+                    startedAt = sessionStartedAt,
+                    duration = tick.totalElapsed,
+                    completedAll = true
+                )
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to persist workout completion", e)
+            }
+        }
         val schedule = WorkoutTiming.buildSchedule(plan)
         _lastShare.value = ShareData(
             date = DateFormats.of(sessionStartedAt),

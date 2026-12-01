@@ -230,4 +230,37 @@ class AudioEngineTest {
         assertTrue(f.trackB.played.none { it == "workout_halfway" })
         assertEquals(listOf("name_jumping_jacks", "workout_end"), f.trackA.played)
     }
+
+    @Test
+    fun is_active_reflects_tracks_and_handles_exceptions() {
+        var activeA = false
+        var throwB = false
+        var activeB = false
+        val trackA = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() = Unit
+            override fun release() = Unit
+            override fun isActive(): Boolean = activeA
+        }
+        val trackB = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() = Unit
+            override fun release() = Unit
+            override fun isActive(): Boolean {
+                if (throwB) throw RuntimeException("player error")
+                return activeB
+            }
+        }
+        val engine = AudioEngine(trackA, trackB)
+
+        assertTrue(!engine.isActive())
+        activeA = true
+        assertTrue(engine.isActive())
+        activeA = false
+        activeB = true
+        assertTrue(engine.isActive())
+        activeB = false
+        throwB = true
+        assertTrue(!engine.isActive())
+    }
 }

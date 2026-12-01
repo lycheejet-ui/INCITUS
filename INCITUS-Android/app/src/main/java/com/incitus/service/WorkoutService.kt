@@ -9,45 +9,53 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.incitus.IncitusApp
 import com.incitus.MainActivity
 import com.incitus.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 训练期间的前台服务(§3.2)。常驻通知展示动作名 + 倒计时 + 暂停入口,
- * 防止系统在长时间训练中回收进程。
- *
- * 同时支持绑定模式:Activity 通过 [LocalBinder] 拿到实例后推送通知内容。
+ * 在独立协程内订阅 [WorkoutSessionBridge],保证后台/锁屏期间通知持续更新且不拉起前台 Activity。
  */
 class WorkoutService : Service() {
 
-    inner class LocalBinder : Binder() {
-        val service: WorkoutService get() = this@WorkoutService
-    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val binder = LocalBinder()
+    private val bridge: WorkoutSessionBridge
+        get() = (application as IncitusApp).container.workoutSessionBridge
 
     private var lastTitle: String? = null
     private var lastText: String? = null
     private var lastPaused: Boolean? = null
-    private var pendingTitle: String? = null
-    private var pendingText: String? = null
-    private var pendingPaused: Boolean = false
     private var foregroundStarted = false
-    private var active = false
-    private var finished = false
+    private var started = false
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        finished = false
         createChannel()
+        serviceScope.launch {
+            bridge.notification.collect { snapshot ->
+                if (snapshot.active) {
+                    if (started) {
+                        updateNotification(snapshot.title, snapshot.text, snapshot.isPaused)
+                    }
+                } else if (started || foregroundStarted) {
+                    finish()
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -55,29 +63,44 @@ class WorkoutService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        finished = false
-        active = true
-        if (!foregroundStarted) {
-            startForegroundCompat(
-                pendingTitle ?: getString(R.string.app_name),
-                pendingText ?: "准备开始训练",
-                pendingPaused
-            )
-            lastTitle = pendingTitle
-            lastText = pendingText
-            lastPaused = pendingPaused
+
+        if (intent.action == ACTION_TOGGLE_PAUSE) {
+            bridge.requestTogglePause()
+            if (!foregroundStarted) {
+                val snap = bridge.notification.value
+                if (snap.active) {
+                    started = true
+                    val title = snap.title.ifEmpty { getString(R.string.app_name) }
+                    val text = snap.text.ifEmpty { "准备开始训练" }
+                    startForegroundCompat(title, text, snap.isPaused)
+                    lastTitle = title
+                    lastText = text
+                    lastPaused = snap.isPaused
+                } else {
+                    stopSelf()
+                }
+            }
+            return START_NOT_STICKY
+        }
+
+        started = true
+        val snap = bridge.notification.value
+        val title = snap.title.ifEmpty { getString(R.string.app_name) }
+        val text = snap.text.ifEmpty { "准备开始训练" }
+        startForegroundCompat(title, text, snap.isPaused)
+        lastTitle = title
+        lastText = text
+        lastPaused = snap.isPaused
+
+        if (!snap.active) {
+            finish()
+            return START_NOT_STICKY
         }
         return START_NOT_STICKY
     }
 
-    /** 每秒由 UI 层推入当前状态。内容不变或服务已结束则不重复刷新，避免已结束训练再次弹出通知。 */
-    fun update(title: String, text: String, paused: Boolean) {
-        if (finished) return
+    private fun updateNotification(title: String, text: String, paused: Boolean) {
         if (title == lastTitle && text == lastText && paused == lastPaused) return
-        pendingTitle = title
-        pendingText = text
-        pendingPaused = paused
-        if (!active && !foregroundStarted) return
         lastTitle = title
         lastText = text
         lastPaused = paused
@@ -98,17 +121,13 @@ class WorkoutService : Service() {
         }
     }
 
-    /** 训练结束或被放弃时调用:撤下常驻通知。 */
+    /** 训练结束或被放弃时调用:撤下常驻通知并停止服务。 */
     fun finish() {
-        finished = true
-        active = false
+        started = false
         foregroundStarted = false
         lastTitle = null
         lastText = null
         lastPaused = null
-        pendingTitle = null
-        pendingText = null
-        pendingPaused = false
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         runCatching {
             NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
@@ -123,7 +142,7 @@ class WorkoutService : Service() {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
@@ -142,12 +161,11 @@ class WorkoutService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val toggleIntent = PendingIntent.getActivity(
+        val toggleIntent = PendingIntent.getService(
             this,
             1,
-            Intent(this, MainActivity::class.java).apply {
+            Intent(this, WorkoutService::class.java).apply {
                 action = ACTION_TOGGLE_PAUSE
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -187,7 +205,8 @@ class WorkoutService : Service() {
     }
 
     override fun onDestroy() {
-        active = false
+        serviceScope.cancel()
+        started = false
         foregroundStarted = false
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()

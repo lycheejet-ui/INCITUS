@@ -159,13 +159,18 @@ fun ShareCardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.78f)
-                            .clip(RoundedCornerShape(28.dp))
                             .drawWithContent {
                                 graphicsLayer.record { this@drawWithContent.drawContent() }
                                 drawLayer(graphicsLayer)
                             }
                     ) {
-                        ShareCardContent(data = data)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(28.dp))
+                        ) {
+                            ShareCardContent(data = data)
+                        }
                     }
 
                     Spacer(Modifier.height(14.dp))
