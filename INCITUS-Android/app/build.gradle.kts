@@ -20,8 +20,8 @@ android {
         applicationId = "com.incitus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 310
-        versionName = "3.1"
+        versionCode = 312
+        versionName = "3.1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("zh")

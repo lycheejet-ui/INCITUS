@@ -12,7 +12,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -30,8 +29,6 @@ class PlanRepositoryTest {
         override fun observeAll(): Flow<List<WorkoutPlanEntity>> = flowOf(store.values.toList())
 
         override suspend fun getById(id: Long): WorkoutPlanEntity? = store[id]
-
-        override suspend fun latest(): WorkoutPlanEntity? = store.values.maxByOrNull { it.updatedAt }
 
         override suspend fun insert(entity: WorkoutPlanEntity): Long {
             val id = if (entity.id == 0L) nextId++ else entity.id
@@ -98,13 +95,13 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun rename_plan_updates_name_and_timestamp() = runTest {
+    fun update_plan_renames_and_refreshes_timestamp() = runTest {
         var now = 1_000L
         val (_, repository) = repo(clock = { now })
         val id = repository.createPlan("旧名", listOf(1, 2, 3))
 
         now = 2_000L
-        repository.renamePlan(id, "新名")
+        repository.updatePlan(id, "新名", listOf(1, 2, 3))
 
         val stored = repository.getPlan(id)!!
         assertEquals("新名", stored.planName)
@@ -112,16 +109,49 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun update_exercises_recomputes_total_and_order() = runTest {
+    fun update_plan_recomputes_total_and_preserves_order() = runTest {
         val (_, repository) = repo()
         val id = repository.createPlan("计划", listOf(1, 2, 3))
 
-        repository.updateExercises(id, listOf(3, 2, 1, 4))
+        repository.updatePlan(id, "计划", listOf(3, 2, 1, 4))
 
         val stored = repository.getPlan(id)!!
         assertEquals(listOf(3, 2, 1, 4), IdListCodec.decode(stored.exerciseIds))
         // 5s 准备 + 4×30s + 2×15s(最后两个动作背靠背)= 155
         assertEquals(155, stored.totalSec)
+    }
+
+    @Test
+    fun update_plan_filters_unknown_ids_so_stored_order_is_rebuilt() = runTest {
+        val (_, repository) = repo()
+        val id = repository.createPlan("计划", listOf(1))
+
+        repository.updatePlan(id, "计划", listOf(2, 999, 3))
+
+        val stored = repository.getPlan(id)!!
+        assertEquals(listOf(2, 3), IdListCodec.decode(stored.exerciseIds))
+    }
+
+    @Test
+    fun update_plan_runs_name_and_exercises_in_one_transaction() = runTest {
+        var transactions = 0
+        val dao = FakePlanDao()
+        val repository = PlanRepositoryImpl(
+            dao = dao,
+            now = { 1_000L },
+            inTransaction = { block ->
+                transactions++
+                block()
+            }
+        )
+        val id = repository.createPlan("旧名", listOf(1, 2, 3))
+
+        repository.updatePlan(id, "新名", listOf(4, 5))
+
+        assertEquals(1, transactions)
+        val stored = repository.getPlan(id)!!
+        assertEquals("新名", stored.planName)
+        assertEquals(listOf(4, 5), IdListCodec.decode(stored.exerciseIds))
     }
 
     @Test
@@ -135,19 +165,11 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun exercises_for_returns_domain_objects_in_saved_order() = runTest {
+    fun update_plan_with_unknown_id_is_a_noop_rather_than_a_crash() = runTest {
         val (_, repository) = repo()
-        val id = repository.createPlan("倒序", listOf(5, 3, 1))
-
-        val exercises = repository.exercisesFor(id)
-
-        assertEquals(listOf("高抬腿跑", "杠铃片对角斜劈", "开合跳"), exercises.map { it.chineseName })
-    }
-
-    @Test
-    fun exercises_for_unknown_id_returns_empty() = runTest {
-        val (_, repository) = repo()
-        assertTrue(repository.exercisesFor(999L).isEmpty())
+        // SQL UPDATE 命中 0 行不会抛异常,仓储层也不应因此崩溃
+        repository.updatePlan(999L, "不存在", listOf(1, 2))
+        assertNull(repository.getPlan(999L))
     }
 
     @Test

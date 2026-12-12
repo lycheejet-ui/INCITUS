@@ -2,7 +2,7 @@
 
 **INCITUS** 是一款离线优先、零广告、零账户的原生 Android HIIT 训练提示应用，专注于 **13 分 05 秒（785 秒）**、**4 个 Block × 17 个杠铃片与徒手动作** 的精准计时、双轨语音引导与双姿态教学示范。
 
-* **当前版本**：`v3.1`（`versionCode = 310`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
+* **当前版本**：`v3.1.1`（`versionCode = 311`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
 * **平台支持**：Android `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 * **作者**：Jethro Lai
 
@@ -17,6 +17,8 @@
 
 * **防漂移单调时钟引擎（`WorkoutEngine`）**：基于 `SystemClock.elapsedRealtime()` 累计毫秒，785s（5s 准备 + 17×30s 训练 + 12×15s 间歇 + 3×30s Block 休息）整程精准同步，支持即时响应的暂停、恢复、跳过与取消（中途放弃不写历史）。
 * **双轨并行语音引擎（`AudioEngine`）**：基于 Media3 ExoPlayer 的独立双音轨（Track A 动作名与系统提示 / Track B 动作要点、半程提醒与完成鼓励），动态适配自定义计划半程节点。
+* **锁屏可用的训练会话**：`WorkoutService` 以 `dataSync` 前台服务运行并持有 `PARTIAL_WAKE_LOCK`，锁屏进入 Doze 后逐秒语音与换边震动不会被系统挂起。
+* **横屏与大字号自适应**：训练主屏按可用空间在双栏 / 单栏之间切换，倒计时字号按物理尺寸封顶，底部控制区始终可达。
 * **17 套统一重绘教学卡片**：1376×768 双姿态矢量插画 WebP，存放于 `drawable-nodpi/` 通过编译期 `@DrawableRes` 查找渲染。
 * **自定义训练计划（`PlanRepository`）**：基于 Room 的计划创建、重命名、增删动作与 `reorderable` 真实拖拽排序；保存后实时同步到默认激活计划，同时进行中训练使用 `sessionPlan` 与后续编辑隔离。
 * **打卡日历与训练分享卡**：月视图历史打卡与连续天数统计；训练完成后通过 Compose `GraphicsLayer` 离屏抓帧生成莫兰迪风格分享卡片（1344 种组合），支持写入相册（MediaStore）或系统分享。
@@ -74,7 +76,7 @@ Compose UI (Screens) ──collectAsStateWithLifecycle──► AppViewModel (UD
 ```bash
 cd INCITUS-Android
 
-# 1) 运行纯 JVM 单元测试（58 个用例）
+# 1) 运行纯 JVM 单元测试（72 个用例）
 ./gradlew --no-daemon testDebugUnitTest
 
 # 2) 运行 Android Lint 静态检查（0 error 门禁）
@@ -95,7 +97,7 @@ cd INCITUS-Android
 ```bash
 cd INCITUS-Android
 
-# 方式 A：在已连接的模拟器或设备上运行（4 个 Room + 7 个 Compose UI 测试）
+# 方式 A：在已连接的模拟器或设备上运行（4 个 Room + 11 个 Compose UI 测试）
 ./gradlew --no-daemon connectedDebugAndroidTest
 
 # 方式 B：本地使用 Gradle Managed Devices (ciApi34: Pixel 6 API 34 aosp-atd)
@@ -113,7 +115,8 @@ cd INCITUS-Android
 
 | 阶段 | 状态 | 内容摘要 |
 |---|---|---|
-| **v3.1（当前版本）** | 已发布 + 现代化加固进行中（PR #6） | 全套 17 张动作重绘 WebP、并发/生命周期/数据一致性修复、Room Schema 导出、58 JVM + 11 仪器化测试、Node 24 双 Job CI |
+| **v3.1.1（当前版本）** | 已发布 | 对比度合规（WCAG AA）、锁屏唤醒锁、横屏/大字号自适应、跳过完成度语义、设置流 IO 恢复、计划事务化更新、monochrome 图标；72 JVM + 15 仪器化测试 |
+| **v3.1** | 已发布 | 全套 17 张动作重绘 WebP、并发/生命周期/数据一致性修复、Room Schema 导出、Node 24 双 Job CI |
 | **v3.2（计划中）** | 规划与跟踪中 | 真机全功能回归验收（Issue #1）、正式签名密钥与 Tag 自动发布流水线（Issue #2）、CI 托管仪器化测试落地（Issue #3）与 Schema 迁移基础设施完善（Issue #4） |
 | **v4.0（远期规划）** | 需求孵化中 | 历史记录单条删除 / 备注管理及动作自定义训练/休息时长（Issue #5） |
 

@@ -8,9 +8,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import java.io.IOException
 
 /**
@@ -45,6 +47,12 @@ class SettingsRepository internal constructor(
     private val dataStore: DataStore<Preferences>
 ) {
 
+    private companion object {
+        /** 首次重试 250ms,随后指数退避,单次最长 5s。 */
+        const val BASE_RETRY_DELAY_MS = 250L
+        const val MAX_RETRY_DELAY_MS = 5_000L
+    }
+
     constructor(context: Context) : this(context.incitusDataStore)
 
     private object Keys {
@@ -60,6 +68,13 @@ class SettingsRepository internal constructor(
     @Volatile
     private var lastKnown: SettingsData = SettingsData()
 
+    /**
+     * 设置流。
+     *
+     * 早期实现用 `.catch { emit(lastKnown) }` 兜底 IO 异常,但 `catch` 会在发射兜底值后
+     * **终止整条流**——此后 `edit()` 的写入不再被观察,设置项会永久冻结到进程重启。
+     * 现在改为 `retryWhen` 指数退避重试:异常期间 UI 继续显示 [lastKnown],恢复后自动接上。
+     */
     val settings: Flow<SettingsData> = dataStore.data
         .map { prefs ->
             SettingsData(
@@ -72,7 +87,14 @@ class SettingsRepository internal constructor(
                 useDarkTheme = prefs[Keys.USE_DARK_THEME] ?: 0
             ).also { lastKnown = it }
         }
+        .retryWhen { cause, attempt ->
+            if (cause !is IOException) return@retryWhen false
+            val shift = attempt.coerceAtMost(4L).toInt()
+            delay(minOf(MAX_RETRY_DELAY_MS, BASE_RETRY_DELAY_MS shl shift))
+            true
+        }
         .catch { e ->
+            // 仅非 IO 异常(或重试被终止)会走到这里,此时向上抛出,避免静默失败
             if (e is IOException) emit(lastKnown) else throw e
         }
 

@@ -19,7 +19,6 @@ object WorkoutTiming {
     const val EXERCISE_SEC = 30
     const val REST_SEC = 15
     const val BLOCK_REST_SEC = 30
-    const val DEFAULT_TOTAL_SEC = 785
 
     /**
      * 依据动作序列构建时间轴。规则对内置计划与自定义计划通用:

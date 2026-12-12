@@ -221,6 +221,58 @@ class WorkoutEngineTest {
     }
 
     @Test
+    fun skip_rest_does_not_count_as_skipped_exercise() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+        clock.now = 40_000L // 第一段休息(35-49s)
+
+        e.skip()
+
+        assertEquals(0, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun skipping_every_segment_marks_all_exercises_skipped() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+
+        // 连点"跳过"直到结束:17 个动作段全部被跨越
+        repeat(64) {
+            if (e.lookup(e.elapsedSeconds()).phase == WorkoutPhase.FINISHED) return@repeat
+            clock.now += 1_000L
+            e.skip()
+        }
+
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(e.elapsedSeconds()).phase)
+        assertEquals(17, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun start_session_resets_skipped_counter() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+        clock.now = 10_000L
+        e.skip()
+        assertEquals(1, e.skippedExerciseCount)
+
+        e.reset()
+        e.startSession()
+
+        assertEquals(0, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun side_switch_flash_window_tolerates_a_dropped_second() {
+        // 第 65s 是换边动作的第 15s,第 66s 仍应保持闪烁(容忍单帧丢失)
+        assertEquals(true, engine().lookup(65).sideSwitchFlashing)
+        assertEquals(true, engine().lookup(66).sideSwitchFlashing)
+        assertEquals(false, engine().lookup(67).sideSwitchFlashing)
+    }
+
+    @Test
     fun reset_clears_running_state() {        val clock = FakeClock(0L)
         val e = engine(clock)
         e.startSession()

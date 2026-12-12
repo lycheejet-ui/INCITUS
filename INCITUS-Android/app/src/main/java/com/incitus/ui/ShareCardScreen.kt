@@ -262,7 +262,7 @@ fun ShareCardScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(58.dp)
-                                .semantics { contentDescription = "分享训练卡片到微信" }
+                                .semantics { contentDescription = "分享训练卡片" }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxSize(),
@@ -283,7 +283,7 @@ fun ShareCardScreen(
                                     )
                                 }
                                 Spacer(Modifier.width(7.dp))
-                                Text("分享到微信", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("分享", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

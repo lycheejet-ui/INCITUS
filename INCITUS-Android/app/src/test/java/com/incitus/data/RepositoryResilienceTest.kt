@@ -14,6 +14,7 @@ import com.incitus.data.repo.WorkoutRepositoryImpl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -28,29 +29,11 @@ class RepositoryResilienceTest {
     private class FakeHistoryDao : WorkoutHistoryDao {
         val inserted = mutableListOf<WorkoutHistoryEntity>()
         override fun observeAll(): Flow<List<WorkoutHistoryEntity>> = flowOf(inserted.toList())
-        override fun observeByDate(date: String): Flow<List<WorkoutHistoryEntity>> =
-            flowOf(inserted.filter { it.date == date })
 
-        override suspend fun getByDate(date: String): List<WorkoutHistoryEntity> =
-            inserted.filter { it.date == date }
-
-        override fun observeTrainedDates(): Flow<List<String>> =
-            flowOf(inserted.map { it.date }.distinct())
-
-        override suspend fun latest(): WorkoutHistoryEntity? = inserted.lastOrNull()
-        override fun observeCount(): Flow<Int> = flowOf(inserted.size)
         override suspend fun insert(entity: WorkoutHistoryEntity): Long {
             val id = inserted.size + 1L
             inserted += entity.copy(id = id)
             return id
-        }
-
-        override suspend fun deleteById(id: Long) {
-            inserted.removeAll { it.id == id }
-        }
-
-        override suspend fun clear() {
-            inserted.clear()
         }
     }
 
@@ -70,7 +53,7 @@ class RepositoryResilienceTest {
     }
 
     @Test
-    fun settings_repository_retains_last_known_values_on_io_exception() = runTest {
+    fun settings_repository_recovers_from_transient_io_exception() = runTest {
         val fakeStore = object : DataStore<Preferences> {
             override val data: Flow<Preferences> = flow {
                 emit(
@@ -89,16 +72,17 @@ class RepositoryResilienceTest {
         }
 
         val repo = SettingsRepository(fakeStore)
-        val emissions = repo.settings.toList()
+        // 修复前:catch 会在发射兜底值后终止整条流(只发出 2 次且永不恢复)。
+        // 修复后:retryWhen 退避重试,流保持活跃,可继续收到后续发射。
+        val emissions = repo.settings.take(3).toList()
 
-        assertEquals(2, emissions.size)
+        assertEquals(3, emissions.size)
         val expected = SettingsData(
             colorTheme = 3,
             hasShownOnboarding = true,
             preferredPlanId = 42L
         )
-        assertEquals(expected, emissions[0])
-        assertEquals(expected, emissions[1])
+        assertEquals(listOf(expected, expected, expected), emissions)
     }
 
     @Test

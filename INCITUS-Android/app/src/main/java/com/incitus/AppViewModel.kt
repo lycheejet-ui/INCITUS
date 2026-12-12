@@ -183,7 +183,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (tick.phase == WorkoutPhase.FINISHED && !persisted) {
                     persisted = true
                     if (engine === newEngine) engine = null
-                    persistCompletion(tick, newEngine.exercises)
+                    // 只有全程未被"跳过"跨越动作段才算完整完成,避免连点跳过刷出完整记录
+                    persistCompletion(
+                        tick = tick,
+                        plan = newEngine.exercises,
+                        completedAll = newEngine.skippedExerciseCount == 0
+                    )
                     scheduleAudioRelease(sessionAudio)
                 }
             }
@@ -271,13 +276,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    private suspend fun persistCompletion(tick: WorkoutState, plan: List<Exercise>) {
+    private suspend fun persistCompletion(
+        tick: WorkoutState,
+        plan: List<Exercise>,
+        completedAll: Boolean
+    ) {
         withContext(NonCancellable) {
             runCatching {
                 workoutRepo.recordCompletion(
                     startedAt = sessionStartedAt,
                     duration = tick.totalElapsed,
-                    completedAll = true
+                    completedAll = completedAll
                 )
             }.onFailure { e ->
                 Log.e(TAG, "Failed to persist workout completion", e)
@@ -288,7 +297,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             date = DateFormats.of(sessionStartedAt),
             startTime = DateFormats.timeOf(sessionStartedAt),
             durationSec = tick.totalElapsed,
-            completedAll = true,
+            completedAll = completedAll,
             motivation = ShareMotivation.pick(),
             exerciseCount = plan.size,
             blockCount = plan.map { it.blockNo }.distinct().size,
@@ -299,55 +308,73 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------ 设置
 
-    fun setColorTheme(index: Int) = viewModelScope.launch { settingsRepo.setColorTheme(index) }
+    /** 统一兜底:任何设置写入失败只记录日志,不允许因磁盘异常崩溃或静默卡死 UI。 */
+    private fun persist(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { action() }.onFailure { e ->
+                Log.e(TAG, "Failed to persist settings", e)
+            }
+        }
+    }
 
-    fun setUseDynamicColor(enabled: Boolean) =
-        viewModelScope.launch { settingsRepo.setUseDynamicColor(enabled) }
+    fun setColorTheme(index: Int) = persist { settingsRepo.setColorTheme(index) }
 
-    fun setVibrationLevel(level: Int) =
-        viewModelScope.launch { settingsRepo.setVibrationLevel(level) }
+    fun setUseDynamicColor(enabled: Boolean) = persist { settingsRepo.setUseDynamicColor(enabled) }
 
-    fun setAudioEnabled(enabled: Boolean) =
-        viewModelScope.launch { settingsRepo.setAudioEnabled(enabled) }
+    fun setVibrationLevel(level: Int) = persist { settingsRepo.setVibrationLevel(level) }
 
-    fun setUseDarkTheme(mode: Int) = viewModelScope.launch { settingsRepo.setUseDarkTheme(mode) }
+    fun setAudioEnabled(enabled: Boolean) = persist { settingsRepo.setAudioEnabled(enabled) }
 
-    fun completeOnboarding() =
-        viewModelScope.launch { settingsRepo.setHasShownOnboarding(true) }
+    fun setUseDarkTheme(mode: Int) = persist { settingsRepo.setUseDarkTheme(mode) }
 
-    fun selectPlan(planId: Long) = viewModelScope.launch { settingsRepo.setPreferredPlanId(planId) }
+    fun completeOnboarding() = persist { settingsRepo.setHasShownOnboarding(true) }
+
+    fun selectPlan(planId: Long) = persist { settingsRepo.setPreferredPlanId(planId) }
 
     // ------------------------------------------------------------ 计划 CRUD(F14)
 
     suspend fun loadPlanForEdit(planId: Long): WorkoutPlanEntity? =
         if (planId <= 0L) null else planRepo.getPlan(planId)
 
-    fun createPlan(name: String, exerciseIds: List<Int>, onCreated: (Long) -> Unit = {}) {
+    /**
+     * 新建或更新计划。
+     *
+     * 更新走 [PlanRepository.updatePlan] 单事务,避免"改了名字但动作表没换"的半更新状态;
+     * 失败时回调 [onError],由编辑器复位保存按钮,不再永久卡在 `isSaving`。
+     */
+    fun savePlan(
+        planId: Long,
+        name: String,
+        exerciseIds: List<Int>,
+        onSaved: () -> Unit = {},
+        onError: (Throwable) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            val newId = planRepo.createPlan(name, exerciseIds)
-            settingsRepo.setPreferredPlanId(newId)
-            onCreated(newId)
-        }
-    }
-
-    fun savePlan(planId: Long, name: String, exerciseIds: List<Int>, onSaved: () -> Unit = {}) {
-        viewModelScope.launch {
-            if (planId <= 0L) {
-                val newId = planRepo.createPlan(name, exerciseIds)
-                settingsRepo.setPreferredPlanId(newId)
-            } else {
-                planRepo.renamePlan(planId, name)
-                planRepo.updateExercises(planId, exerciseIds)
+            runCatching {
+                if (planId <= 0L) {
+                    val newId = planRepo.createPlan(name, exerciseIds)
+                    settingsRepo.setPreferredPlanId(newId)
+                } else {
+                    planRepo.updatePlan(planId, name, exerciseIds)
+                }
+            }.onSuccess {
+                onSaved()
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to save plan $planId", e)
+                onError(e)
             }
-            onSaved()
         }
     }
 
     fun deletePlan(planId: Long) {
         viewModelScope.launch {
-            planRepo.deletePlan(planId)
-            if (_settings.value?.preferredPlanId == planId) {
-                settingsRepo.setPreferredPlanId(-1L)
+            runCatching {
+                planRepo.deletePlan(planId)
+                if (_settings.value?.preferredPlanId == planId) {
+                    settingsRepo.setPreferredPlanId(-1L)
+                }
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to delete plan $planId", e)
             }
         }
     }

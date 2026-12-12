@@ -30,6 +30,13 @@ class WorkoutEngine(
     companion object {
         /** 换边动作在相位第 15s 触发 UI 闪烁 + 震动(§5.1)。 */
         const val SIDE_SWITCH_FLASH_SEC = 15
+
+        /**
+         * 闪烁窗口长度(秒)。取 2s 而非单帧,是为了容忍后台、主线程卡顿或系统调度
+         * 导致的整秒 state 丢失——否则用户会错过换边这一唯一不可用视觉兜底的提示。
+         * 震动由 UI 侧按动作索引去重,窗口变宽不会造成重复震动。
+         */
+        const val SIDE_SWITCH_FLASH_WINDOW_SEC = 1
     }
 
     val schedule: List<TimelineSegment> = WorkoutTiming.buildSchedule(exercises)
@@ -62,6 +69,16 @@ class WorkoutEngine(
 
     @Volatile
     var isFinished: Boolean = false
+        private set
+
+    /**
+     * 本次会话中被"跳过"按钮跨越的**动作**段数量(跳过休息不计)。
+     *
+     * 用于区分"完整完成"与"连点跳过跑到结尾":后者虽然同样进入 [WorkoutPhase.FINISHED],
+     * 但不应记为一次完整训练。
+     */
+    @Volatile
+    var skippedExerciseCount: Int = 0
         private set
 
     private fun buildLookupTable(): IntArray {
@@ -104,7 +121,9 @@ class WorkoutEngine(
         val exercise = exercises.getOrElse(seg.exerciseIndex) { lastExercise }
         val flashing = seg.phase == WorkoutPhase.EXERCISE &&
             exercise.hasSideSwitch &&
-            elapsedInPhase == SIDE_SWITCH_FLASH_SEC
+            elapsedInPhase in SIDE_SWITCH_FLASH_SEC..(
+                SIDE_SWITCH_FLASH_SEC + SIDE_SWITCH_FLASH_WINDOW_SEC
+                )
 
         return WorkoutState(
             phase = seg.phase,
@@ -150,6 +169,7 @@ class WorkoutEngine(
             isPaused = false
             isRunning = true
             isFinished = false
+            skippedExerciseCount = 0
         }
     }
 
@@ -185,6 +205,12 @@ class WorkoutEngine(
             val currentSec = (currentMs / 1000L).toInt()
             if (currentSec >= totalDurationSec) return
 
+            // 只有跳过"动作"段才影响完成度;跳过休息属于正常节奏调整。
+            val currentSegment = schedule.getOrNull(segmentBySecond.getOrElse(currentSec) { 0 })
+            if (currentSegment?.phase == WorkoutPhase.EXERCISE) {
+                skippedExerciseCount++
+            }
+
             val nextStartSec = schedule.firstOrNull { it.startSec > currentSec }?.startSec
                 ?: totalDurationSec
             val deltaMs = nextStartSec * 1000L - currentMs
@@ -201,6 +227,7 @@ class WorkoutEngine(
             isRunning = false
             isPaused = false
             isFinished = false
+            skippedExerciseCount = 0
             anchorMs = 0L
             pausedAccumMs = 0L
             pauseStartedAtMs = null

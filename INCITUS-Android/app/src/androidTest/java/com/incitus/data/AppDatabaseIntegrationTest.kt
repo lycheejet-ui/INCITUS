@@ -60,8 +60,7 @@ class AppDatabaseIntegrationTest {
         assertEquals("极速燃脂", all.first().planName)
         assertEquals(110, all.first().totalSec)
 
-        repo.renamePlan(id, "核心强化")
-        repo.updateExercises(id, listOf(4, 8))
+        repo.updatePlan(id, "核心强化", listOf(4, 8))
         all = repo.observePlans().first()
         assertEquals("核心强化", all.first().planName)
         assertEquals(listOf(4, 8), IdListCodec.decode(all.first().exerciseIds))
@@ -90,11 +89,9 @@ class AppDatabaseIntegrationTest {
 
         val history = repo.observeHistory().first()
         assertEquals(listOf(secondId, firstId), history.map { it.id })
-        assertEquals(secondId, repo.latest()?.id)
-        assertEquals(1, repo.observeTrainedDates().first().size)
-
-        repo.delete(secondId)
-        assertEquals(listOf(firstId), repo.observeHistory().first().map { it.id })
+        // date 由 startedAt + 时区派生,是历史页按日聚合的唯一依据。
+        // 两个时间戳都落在 UTC 2026-10-22,因此必须聚到同一天。
+        assertEquals(listOf("2026-10-22", "2026-10-22"), history.map { it.date })
     }
 
     @Test

@@ -68,13 +68,21 @@ object ShareCardRenderer {
     private const val SUB_DIR = "shared"
     private const val MAX_CACHED_FILES = 5
 
-    /** 保存到 cacheDir/shared/incitus_YYYYMMDD_HHmmss.png 并返回 content:// Uri。 */
+    /**
+     * 文件名时间戳精确到毫秒。
+     *
+     * 早期用 `yyyyMMdd_HHmmss`,同一秒内连续保存/分享会覆盖缓存文件或产生同名相册项;
+     * 加上毫秒后,人工操作已不可能落在同一毫秒。
+     */
+    private fun timestamp(): String =
+        java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", java.util.Locale.US)
+            .format(java.util.Date())
+
+    /** 保存到 cacheDir/shared/incitus_YYYYMMDD_HHmmss_SSS.png 并返回 content:// Uri。 */
     suspend fun saveToCache(context: Context, bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, SUB_DIR).apply { if (!exists()) mkdirs() }
         pruneOldCacheFiles(dir)
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
-            .format(java.util.Date())
-        val file = File(dir, "incitus_$stamp.png")
+        val file = File(dir, "incitus_${timestamp()}.png")
         file.outputStream().use { out ->
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
                 "Failed to encode share card PNG"
@@ -104,9 +112,7 @@ object ShareCardRenderer {
      * @return 是否保存成功
      */
     suspend fun saveToGallery(context: Context, bitmap: Bitmap): Boolean = withContext(Dispatchers.IO) {
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
-            .format(java.util.Date())
-        val fileName = "incitus_$stamp.png"
+        val fileName = "incitus_${timestamp()}.png"
 
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

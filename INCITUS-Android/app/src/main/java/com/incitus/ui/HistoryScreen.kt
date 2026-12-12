@@ -28,9 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +48,12 @@ import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
 import com.incitus.ui.theme.LocalIncitusPalette
 import com.incitus.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.YearMonth
+
+/** "今天"的刷新粒度:60s 足够覆盖跨零点,又不会造成无谓重组。 */
+private const val TODAY_REFRESH_INTERVAL_MS = 60_000L
 
 /**
  * 训练历史 + 打卡日历(F08 / F15 入口)。
@@ -64,10 +71,20 @@ fun HistoryScreen(
     val trainedDates = remember(history) {
         history.mapNotNull { DateFormats.parse(it.date) }.toSet()
     }
-    val streak = remember(trainedDates) { computeStreak(trainedDates) }
+
+    // 应用常驻跨零点时,"今天"高亮与连续天数必须跟着走,否则会滞后一整天
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TODAY_REFRESH_INTERVAL_MS)
+            val now = LocalDate.now()
+            if (now != today) today = now
+        }
+    }
+
+    val streak = remember(trainedDates, today) { computeStreak(trainedDates, today) }
     val totalMinutes = remember(history) { history.sumOf { it.durationSec } / 60 }
 
-    val today = remember(history) { LocalDate.now() }
     val monthState = rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
     val month = remember(monthState.value) { YearMonth.parse(monthState.value) }
 
@@ -364,7 +381,7 @@ fun HistoryRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (record.completedAll) "完整完成" else "中途结束",
+                    text = if (record.completedAll) "完整完成" else "含跳过",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface

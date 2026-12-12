@@ -39,10 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
-import com.incitus.domain.WorkoutTiming
 import com.incitus.ui.theme.LocalIncitusPalette
 import com.incitus.ui.theme.LocalIsDarkTheme
-import java.util.Locale
 
 /**
  * 训练历史详情页(v3.0 F15)。点击日历中已打卡的日期进入。
@@ -168,7 +166,7 @@ fun HistoryDetailScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (record.completedAll) "第 ${index + 1} 次 · 完整完成" else "第 ${index + 1} 次 · 中途结束",
+                                text = if (record.completedAll) "第 ${index + 1} 次 · 完整完成" else "第 ${index + 1} 次 · 含跳过",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -182,12 +180,9 @@ fun HistoryDetailScreen(
                             )
                         }
                         Text(
-                            text = String.format(
-                                Locale.US,
-                                "%d%%",
-                                if (record.completedAll) 100
-                                else (record.durationSec * 100 / WorkoutTiming.DEFAULT_TOTAL_SEC).coerceIn(0, 100)
-                            ),
+                            // 自定义计划的计划时长未入库,无法推算准确完成度;
+                            // 未完整完成时不再用 785s 硬编码分母制造错误百分比。
+                            text = if (record.completedAll) "100%" else "—",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = accent

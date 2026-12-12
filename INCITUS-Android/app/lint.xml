@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!--
+      minSdk = 26 让 mipmap-anydpi-v26 的 v26 限定符在语义上冗余,但该目录不能重命名为
+      mipmap-anydpi:历史上此重命名会触发 AAPT2 adaptive-icon 合并失败(见 commit 40623ef)。
+      因此保留 -v26 目录,并在此屏蔽仅由目录名引起的样式类警告。
+    -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

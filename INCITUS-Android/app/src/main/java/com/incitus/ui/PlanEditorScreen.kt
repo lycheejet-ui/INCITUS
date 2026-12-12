@@ -1,5 +1,6 @@
 package com.incitus.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -44,6 +45,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +85,7 @@ fun PlanEditorRoute(
     var loaded by remember(planId) { mutableStateOf(false) }
     var name by remember(planId) { mutableStateOf("") }
     var exercises by remember(planId) { mutableStateOf<List<Exercise>>(emptyList()) }
+    var saveErrorSignal by remember(planId) { mutableIntStateOf(0) }
 
     LaunchedEffect(planId) {
         if (planId <= 0L) {
@@ -103,9 +107,16 @@ fun PlanEditorRoute(
             initialName = name,
             initialExercises = exercises,
             onSave = { newName, ids ->
-                vm.savePlan(planId, newName, ids) { onBack() }
+                vm.savePlan(
+                    planId = planId,
+                    name = newName,
+                    exerciseIds = ids,
+                    onSaved = { onBack() },
+                    onError = { saveErrorSignal++ }
+                )
             },
-            onBack = onBack
+            onBack = onBack,
+            saveErrorSignal = saveErrorSignal
         )
     } else {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -124,11 +135,13 @@ fun PlanEditorScreen(
     initialName: String,
     initialExercises: List<Exercise>,
     onSave: (String, List<Int>) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    saveErrorSignal: Int = 0
 ) {
     val palette = LocalIncitusPalette.current
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
+    val context = LocalContext.current
 
     val initialEncodedIds = remember(planId, initialExercises) {
         IdListCodec.encode(initialExercises.map { it.id })
@@ -143,6 +156,14 @@ fun PlanEditorScreen(
     var showAdd by rememberSaveable(planId) { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable(planId) { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+
+    // 保存失败时由 Route 递增信号:复位按钮并提示,避免永久卡在"保存中"
+    LaunchedEffect(saveErrorSignal) {
+        if (saveErrorSignal > 0) {
+            isSaving = false
+            Toast.makeText(context, "保存失败,请重试", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val hasUnsavedChanges = name.trim() != initialName.trim() || encodedIds != initialEncodedIds
     val handleBack: () -> Unit = {

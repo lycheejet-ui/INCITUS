@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +41,15 @@ class WorkoutService : Service() {
     private var lastPaused: Boolean? = null
     private var foregroundStarted = false
     private var started = false
+
+    /**
+     * 训练期间持有的 PARTIAL_WAKE_LOCK。
+     *
+     * 计时协程依赖 `delay`,设备锁屏进入 Doze 后 CPU 可能挂起,导致逐秒语音与换边震动
+     * 整体错过(单调时钟只保证恢复后时间正确,不补发被跳过的事件)。
+     * 前台服务本身不会阻止 CPU 休眠,必须显式持锁;服务结束即释放。
+     */
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -128,6 +139,7 @@ class WorkoutService : Service() {
         lastTitle = null
         lastText = null
         lastPaused = null
+        releaseWakeLock()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         runCatching {
             NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
@@ -142,13 +154,32 @@ class WorkoutService : Service() {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 )
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
             foregroundStarted = true
+            acquireWakeLock()
+        }.onFailure { e ->
+            Log.w(TAG, "startForeground failed; notification may be missing", e)
         }
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java) ?: return
+        wakeLock = powerManager
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+            .apply {
+                setReferenceCounted(false)
+                runCatching { acquire(WAKE_LOCK_TIMEOUT_MS) }
+            }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
     }
 
     private fun buildNotification(title: String, text: String, paused: Boolean): Notification {
@@ -208,13 +239,20 @@ class WorkoutService : Service() {
         serviceScope.cancel()
         started = false
         foregroundStarted = false
+        releaseWakeLock()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "WorkoutService"
         const val CHANNEL_ID = "incitus_workout"
         const val NOTIFICATION_ID = 1001
         const val ACTION_TOGGLE_PAUSE = "com.incitus.action.TOGGLE_PAUSE"
+
+        private const val WAKE_LOCK_TAG = "incitus:workout"
+
+        /** 兜底超时:即便服务异常未释放,最长 60 分钟后由系统回收,避免长期耗电。 */
+        private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
     }
 }

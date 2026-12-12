@@ -165,6 +165,45 @@ class IncitusUiTest {
     }
 
     @Test
+    fun workout_screen_landscape_keeps_controls_reachable() {
+        composeRule.setContent {
+            IncitusTheme(darkTheme = false, dynamicColor = false, paletteIndex = 0) {
+                // 640×360dp 模拟横屏:修复前固定列布局会把底部按钮裁出屏幕
+                Box(modifier = Modifier.size(640.dp, 360.dp)) {
+                    WorkoutScreen(
+                        state = WorkoutState(
+                            phase = WorkoutPhase.EXERCISE,
+                            currentExercise = Workout.DEFAULT_EXERCISES[0],
+                            currentExerciseIndex = 0,
+                            elapsedInPhase = 3,
+                            phaseDurationSec = 30,
+                            totalElapsed = 8,
+                            isRunning = true,
+                            currentBlock = 1
+                        ),
+                        plan = Workout.DEFAULT_EXERCISES,
+                        planName = "内置默认计划",
+                        palette = IncitusPalettes.all[0],
+                        isDark = false,
+                        vibrationLevel = 2,
+                        onStart = {},
+                        onPause = {},
+                        onResume = {},
+                        onSkip = {},
+                        onStop = {},
+                        onShare = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("暂停训练").assertIsDisplayed()
+        composeRule.onNodeWithText("跳过").assertIsDisplayed()
+        composeRule.onNodeWithText("取消").assertIsDisplayed()
+        composeRule.onNodeWithText("开合跳").assertIsDisplayed()
+    }
+
+    @Test
     fun plan_editor_empty_state_add_rename_and_save() {
         var savedName: String? = null
         var savedIds: List<Int> = emptyList()

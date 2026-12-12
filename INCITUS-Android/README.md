@@ -1,6 +1,6 @@
-# INCITUS v3.1 · Android
+# INCITUS v3.1.1 · Android
 
-高强度间歇 + 杠铃片训练提示系统。当前 Gradle 工程版本为 **`v3.1`（`versionCode = 310`）**，按 [INCITUS_v3.0_Design_Document.md](../INCITUS_v3.0_Design_Document.md) 实现，并完成了 v3.1 全套动作卡片重绘与系统性稳定性、测试、CI/CD 现代化改造。`minSdk 26 / targetSdk 35 / compileSdk 35`，Jetpack Compose + MVVM + UDF + Repository 架构，离线优先、零广告、零账户。
+高强度间歇 + 杠铃片训练提示系统。当前 Gradle 工程版本为 **`v3.1.1`（`versionCode = 311`）**，按 [INCITUS_v3.0_Design_Document.md](../INCITUS_v3.0_Design_Document.md) 实现，并完成了 v3.1 全套动作卡片重绘与系统性稳定性、测试、CI/CD 现代化改造，以及 v3.1.1 的对比度合规、锁屏唤醒锁、横屏自适应与数据一致性修复。`minSdk 26 / targetSdk 35 / compileSdk 35`，Jetpack Compose + MVVM + UDF + Repository 架构，离线优先、零广告、零账户。
 
 作者：**Jethro Lai**
 
@@ -23,7 +23,7 @@
 ```bash
 cd INCITUS-Android
 
-./gradlew --no-daemon testDebugUnitTest   # 或 ./build.sh test（58 个纯 JVM 单测）
+./gradlew --no-daemon testDebugUnitTest   # 或 ./build.sh test（80 个纯 JVM 单测）
 ./gradlew --no-daemon lintDebug           # 或 ./build.sh lint（Android Lint，abortOnError = true）
 ./gradlew --no-daemon assembleDebug       # 或 ./build.sh debug（Debug APK）
 ./gradlew --no-daemon assembleRelease     # 或 ./build.sh release（R8 混淆与资源压缩 Release APK）
@@ -90,7 +90,7 @@ Android Studio 可直接打开 `INCITUS-Android/` 目录导入。
 | F15 | 历史详情页 | ✅ | `ui/HistoryDetailScreen.kt` |
 | F16 | 深色模式 | ✅ 三态 + 每套配色独立深色变体 | `ui/theme/Theme.kt` |
 | F17 | TalkBack | ✅ 关键元素 `contentDescription` | 各 Screen |
-| F18 | 自动化测试 | ✅ JVM 58 + Room/Schema 4 + Compose UI 7 | `app/src/test/**` · `app/src/androidTest/**` |
+| F18 | 自动化测试 | ✅ JVM 80 + Room/Schema 4 + Compose UI 11 | `app/src/test/**` · `app/src/androidTest/**` |
 | F19 | 真拖拽排序 | ✅ `sh.calvin.reorderable:2.4.0` | `ui/PlanEditorScreen.kt` |
 
 ---
@@ -135,10 +135,10 @@ Block 划分：`1–4 / 5–8 / 9–12 / 13–17`。**Block 4 内最后两个动
 ```bash
 cd INCITUS-Android
 
-# 纯 JVM 单元测试（58 用例）
+# 纯 JVM 单元测试（80 用例）
 ./gradlew --no-daemon testDebugUnitTest
 
-# 仪器化测试：连接模拟器/设备（11 用例 = 4 Room/Schema + 7 Compose UI）
+# 仪器化测试：连接模拟器/设备（15 用例 = 4 Room/Schema + 11 Compose UI）
 ./gradlew --no-daemon connectedDebugAndroidTest
 
 # 仪器化测试：Gradle Managed Devices（ciApi34: Pixel 6 API 34 aosp-atd）
