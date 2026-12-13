@@ -2,7 +2,7 @@
 
 **INCITUS** 是一款离线优先、零广告、零账户的原生 Android HIIT 训练提示应用，专注于 **13 分 05 秒（785 秒）**、**4 个 Block × 17 个杠铃片与徒手动作** 的精准计时、双轨语音引导与双姿态教学示范。
 
-* **当前版本**：`v3.1.1`（`versionCode = 311`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
+* **当前版本**：`v3.1.2`（`versionCode = 312`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
 * **平台支持**：Android `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 * **作者**：Jethro Lai
 
@@ -51,7 +51,7 @@ Compose UI (Screens) ──collectAsStateWithLifecycle──► AppViewModel (UD
 
 * [Android 工程详细说明](INCITUS-Android/README.md) — 时间轴、17 动作资源契约、测试细节、签发与发布策略
 * [架构与 ADR 决策记录](ARCHITECTURE.md) — 分层架构图、关键数据流与工程权衡
-* [版本变更记录](CHANGELOG.md) — `v3.0.0` → `v3.1.0` → `v3.1.0-modernization` 演进明细
+* [版本变更记录](CHANGELOG.md) — `v3.0.0` → `v3.1.0` → `v3.1.0-modernization` → `v3.1.2` 演进明细
 * [权威软件设计文档](INCITUS_v3.0_Design_Document.md) — 产品设计规范、时间轴、音频脚本与持久化设计
 
 ---
@@ -115,7 +115,7 @@ cd INCITUS-Android
 
 | 阶段 | 状态 | 内容摘要 |
 |---|---|---|
-| **v3.1.1（当前版本）** | 已发布 | 对比度合规（WCAG AA）、锁屏唤醒锁、横屏/大字号自适应、跳过完成度语义、设置流 IO 恢复、计划事务化更新、monochrome 图标；72 JVM + 15 仪器化测试 |
+| **v3.1.2（当前版本）** | 已发布 | 渐变相位对比度全链路 WCAG AA、死代码清理与重组期重复计算优化；叠加锁屏唤醒锁、横屏/大字号自适应、跳过完成度语义、设置流 IO 恢复、计划事务化更新、monochrome 图标；80 JVM + 15 仪器化测试 |
 | **v3.1** | 已发布 | 全套 17 张动作重绘 WebP、并发/生命周期/数据一致性修复、Room Schema 导出、Node 24 双 Job CI |
 | **v3.2（计划中）** | 规划与跟踪中 | 真机全功能回归验收（Issue #1）、正式签名密钥与 Tag 自动发布流水线（Issue #2）、CI 托管仪器化测试落地（Issue #3）与 Schema 迁移基础设施完善（Issue #4） |
 | **v4.0（远期规划）** | 需求孵化中 | 历史记录单条删除 / 备注管理及动作自定义训练/休息时长（Issue #5） |
