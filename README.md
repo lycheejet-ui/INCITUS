@@ -126,3 +126,11 @@ cd INCITUS-Android
 
 * `main` 分支始终保持可编译、可测试、通过门禁的稳定基线；
 * 所有修复与改造在独立分支（`refactor/*`、`fix/*`、`feature/*`）推进并提交 Pull Request，通过 `.github/workflows/android-ci.yml` 的 `build-and-verify` 与 `instrumented-tests` 检查后由人工 Review 合并。
+
+---
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 发布，Copyright (c) 2026 Jethro Lai。
+
+第三方依赖（Jetpack Compose、Material 3、Room、DataStore、Media3 ExoPlayer、`sh.calvin.reorderable` 等）分别遵循其各自的许可证，详见各依赖的发布说明。

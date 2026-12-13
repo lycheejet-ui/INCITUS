@@ -22,6 +22,15 @@ backup_pictures/
 generated_animated_webp/
 
 # ---------------------------------------------------------------------------
+# Local-only working assets (not referenced by app code)
+# video/  : 720x1280 animated source clips behind the drawable-nodpi WebPs
+# review  : full source-embedding audit snapshot, regenerated on demand
+# Both are kept on disk for provenance but intentionally not distributed.
+# ---------------------------------------------------------------------------
+video/
+CLAUDE_CODE_REVIEW.md
+
+# ---------------------------------------------------------------------------
 # Android / Gradle build output & caches
 # ---------------------------------------------------------------------------
 .gradle/
