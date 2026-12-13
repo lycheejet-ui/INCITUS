@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlin.random.Random
 
@@ -14,6 +15,7 @@ interface AudioTrack {
     fun play(assetName: String)
     fun stop()
     fun release()
+    fun isActive(): Boolean = false
 }
 
 /**
@@ -58,6 +60,13 @@ class ExoAudioTrack(context: Context) : AudioTrack {
         runCatching { player?.release() }
         player = null
     }
+
+    override fun isActive(): Boolean {
+        val p = player ?: return false
+        return p.isPlaying ||
+            p.playbackState == Player.STATE_BUFFERING ||
+            (p.playbackState == Player.STATE_READY && p.playWhenReady)
+    }
 }
 
 /**
@@ -71,7 +80,8 @@ class ExoAudioTrack(context: Context) : AudioTrack {
 class AudioEngine(
     private val trackA: AudioTrack,
     private val trackB: AudioTrack,
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val halfwaySec: Int = HALFWAY_SEC
 ) {
 
     companion object {
@@ -99,10 +109,11 @@ class AudioEngine(
     fun onTick(state: WorkoutState) {
         if (!enabled) return
         if (state.phase == WorkoutPhase.IDLE) return
+        if (state.isPaused) return
 
         // 半程提示独立于阶段,只播一次;训练结束时不再补播
-        if (!halfwayPlayed && state.phase != WorkoutPhase.FINISHED &&
-            state.totalElapsed >= HALFWAY_SEC
+        if (!halfwayPlayed && halfwaySec > 0 && state.phase != WorkoutPhase.FINISHED &&
+            state.totalElapsed >= halfwaySec
         ) {
             halfwayPlayed = true
             playB("workout_halfway")
@@ -160,24 +171,29 @@ class AudioEngine(
         playA("workout_resume")
     }
 
+    /** 任一音轨仍在加载或播报时返回 true。 */
+    fun isActive(): Boolean =
+        runCatching { trackA.isActive() }.getOrDefault(false) ||
+            runCatching { trackB.isActive() }.getOrDefault(false)
+
     fun release() {
-        trackA.release()
-        trackB.release()
+        runCatching { trackA.release() }
+        runCatching { trackB.release() }
     }
 
     /** 暂停训练时立即掐断正在播报的语音。 */
     fun stop() {
-        trackA.stop()
-        trackB.stop()
+        runCatching { trackA.stop() }
+        runCatching { trackB.stop() }
     }
 
     private fun playA(name: String) {
         playedA += name
-        trackA.play(name)
+        runCatching { trackA.play(name) }
     }
 
     private fun playB(name: String) {
         playedB += name
-        trackB.play(name)
+        runCatching { trackB.play(name) }
     }
 }

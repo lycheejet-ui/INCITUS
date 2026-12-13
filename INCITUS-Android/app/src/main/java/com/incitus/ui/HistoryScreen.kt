@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,9 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,13 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
-import com.incitus.ui.theme.IncitusPalettes
 import com.incitus.ui.theme.LocalIncitusPalette
 import com.incitus.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.TextStyle
-import java.util.Locale
+
+/** "今天"的刷新粒度:60s 足够覆盖跨零点,又不会造成无谓重组。 */
+private const val TODAY_REFRESH_INTERVAL_MS = 60_000L
 
 /**
  * 训练历史 + 打卡日历(F08 / F15 入口)。
@@ -67,10 +71,20 @@ fun HistoryScreen(
     val trainedDates = remember(history) {
         history.mapNotNull { DateFormats.parse(it.date) }.toSet()
     }
-    val streak = remember(trainedDates) { computeStreak(trainedDates) }
+
+    // 应用常驻跨零点时,"今天"高亮与连续天数必须跟着走,否则会滞后一整天
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(TODAY_REFRESH_INTERVAL_MS)
+            val now = LocalDate.now()
+            if (now != today) today = now
+        }
+    }
+
+    val streak = remember(trainedDates, today) { computeStreak(trainedDates, today) }
     val totalMinutes = remember(history) { history.sumOf { it.durationSec } / 60 }
 
-    val today = remember { LocalDate.now() }
     val monthState = rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
     val month = remember(monthState.value) { YearMonth.parse(monthState.value) }
 
@@ -171,7 +185,7 @@ fun HistoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f),
+                                    .heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (day != null) {
@@ -259,9 +273,9 @@ private fun DayCell(
     }
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(bg)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .then(if (trained) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics {
                 contentDescription = buildString {
@@ -272,12 +286,20 @@ private fun DayCell(
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "$day",
-            fontSize = 12.sp,
-            fontWeight = if (trained || isToday) FontWeight.Bold else FontWeight.Normal,
-            color = fg
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(bg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "$day",
+                fontSize = 12.sp,
+                fontWeight = if (trained || isToday) FontWeight.Bold else FontWeight.Normal,
+                color = fg
+            )
+        }
     }
 }
 
@@ -359,7 +381,7 @@ fun HistoryRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (record.completedAll) "完整完成" else "中途结束",
+                    text = if (record.completedAll) "完整完成" else "含跳过",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -396,7 +418,3 @@ internal fun computeStreak(dates: Set<LocalDate>, today: LocalDate = LocalDate.n
     }
     return streak
 }
-
-/** 月份英文缩写,供详情页展示。 */
-internal fun monthLabel(date: LocalDate): String =
-    date.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())

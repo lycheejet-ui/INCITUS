@@ -652,11 +652,16 @@ app/
 ```
 为 INCITUS v3.0 实现自定义训练计划功能:
 - 新增 PlanRepository 接口 + Impl,依赖 WorkoutPlanDao
-- CRUD:createPlan(name) / renamePlan(id, name) / updateExercises(id, ids) / deletePlan(id)
+- CRUD:createPlan(name) / updatePlan(id, name, ids) / deletePlan(id)
+  - updatePlan 为**单事务**语义："改名 + 换动作"必须原子完成，
+    避免两步写入之间被中断留下"新名字 + 旧动作列表"的半更新数据。
+  - 早期设计中的独立 renamePlan / updateExercises 已合并进 updatePlan 并移除；
+    只读的 exercisesFor 亦无调用方，已移除。
 - 新增 PlanListScreen:LazyColumn 展示所有计划,点击进入编辑,长按菜单删除
 - PlanEditorScreen 改为接受 planId 参数,-1 表示新建
-- 保存按钮调用 repo.updateExercises(id, plan.map { it.id })
-- totalSec 存入数据库前用 estimateRestSec + size * 30 计算
+- 保存按钮调用 repo.updatePlan(id, name, plan.map { it.id })
+- totalSec 由 WorkoutTiming.totalDurationSec(exercises) 从实际调度表推导
+  (含 5s 准备 + 动作段 + 15s/30s 间歇,终曲背靠背不插休息)
 - DataStore 的 preferredPlanId 存"最近使用"
 ```
 

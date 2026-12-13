@@ -20,10 +20,11 @@ android {
         applicationId = "com.incitus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 310
-        versionName = "3.1"
+        versionCode = 312
+        versionName = "3.1.2"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
-        resourceConfigurations += listOf("zh", "en")
+        resourceConfigurations += listOf("zh")
     }
 
     signingConfigs {
@@ -82,11 +83,29 @@ android {
             isReturnDefaultValues = true
             isIncludeAndroidResources = false
         }
+        managedDevices {
+            localDevices {
+                create("ciApi34") {
+                    device = "Pixel 6"
+                    apiLevel = 34
+                    systemImageSource = "aosp-atd"
+                }
+            }
+        }
     }
 
     lint {
-        abortOnError = false
+        abortOnError = true
+        checkReleaseBuilds = true
     }
+
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -114,7 +133,17 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:2.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.room:room-testing:2.6.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
 }

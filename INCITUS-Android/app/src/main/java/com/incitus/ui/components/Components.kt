@@ -1,23 +1,19 @@
 package com.incitus.ui.components
 
 import android.content.Context
-import android.graphics.drawable.Animatable
-import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.widget.ImageView
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,62 +21,55 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
+import com.incitus.R
 import com.incitus.domain.Exercise
 
 /**
- * 按 v3.0 命名契约 `name_<audioPrefix>.webp` 解析配图(§17.3)。
- * 支持静态与动态 WebP/GIF 动图 (API 28+ 原生硬件加速 AnimatedImageDrawable)。
+ * 按命名契约映射动作配图资源 ID，避免运行时 `resources.getIdentifier` 反射查找
+ * 与 `UnusedResources` 误报。
+ */
+@DrawableRes
+fun exerciseDrawableRes(audioPrefix: String): Int = when (audioPrefix) {
+    "jumping_jacks" -> R.drawable.name_jumping_jacks
+    "plate_halo" -> R.drawable.name_plate_halo
+    "plate_diagonal_chop" -> R.drawable.name_plate_diagonal_chop
+    "squat_chest_press" -> R.drawable.name_squat_chest_press
+    "high_knees" -> R.drawable.name_high_knees
+    "front_plate_raise" -> R.drawable.name_front_plate_raise
+    "goblet_squat" -> R.drawable.name_goblet_squat
+    "plate_thruster" -> R.drawable.name_plate_thruster
+    "skater_hops" -> R.drawable.name_skater_hops
+    "standing_plate_press" -> R.drawable.name_standing_plate_press
+    "plate_shoulder_carry" -> R.drawable.name_plate_shoulder_carry
+    "plate_pickup" -> R.drawable.name_plate_pickup
+    "star_jumps" -> R.drawable.name_star_jumps
+    "plate_triceps_ext" -> R.drawable.name_plate_triceps_ext
+    "single_leg_rdl" -> R.drawable.name_single_leg_rdl
+    "reverse_lunge_twist" -> R.drawable.name_reverse_lunge_twist
+    "plate_squat_jack_press" -> R.drawable.name_plate_squat_jack_press
+    else -> 0
+}
+
+/**
+ * 按 v3.1 命名契约 `name_<audioPrefix>.webp` 渲染动作配图（存放于 `drawable-nodpi`）。
  */
 @Composable
 fun ExerciseImage(
     exercise: Exercise,
     modifier: Modifier = Modifier,
-    contentDescription: String? = null,
-    isPlaying: Boolean = true
+    contentDescription: String? = null
 ) {
-    val context = LocalContext.current
-    val resId = remember(exercise.audioPrefix, context) {
-        context.resources.getIdentifier(
-            "name_${exercise.audioPrefix}",
-            "drawable",
-            context.packageName
-        )
-    }
+    val resId = exerciseDrawableRes(exercise.audioPrefix)
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (resId != 0) {
-            AndroidView(
-                factory = { ctx ->
-                    ImageView(ctx).apply {
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        adjustViewBounds = true
-                    }
-                },
-                update = { imageView ->
-                    val drawable = ContextCompat.getDrawable(imageView.context, resId)
-                    imageView.setImageDrawable(drawable)
-                    imageView.contentDescription = contentDescription
-                    if (isPlaying) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
-                            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                            drawable.start()
-                        } else if (drawable is Animatable) {
-                            drawable.start()
-                        }
-                    } else {
-                        if (drawable is Animatable) {
-                            drawable.stop()
-                        }
-                    }
-                },
+            Image(
+                painter = painterResource(id = resId),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

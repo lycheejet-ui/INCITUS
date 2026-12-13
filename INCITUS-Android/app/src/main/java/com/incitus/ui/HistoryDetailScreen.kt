@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +58,7 @@ fun HistoryDetailScreen(
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
-    val dayRecords = records.filter { it.date == date }
+    val dayRecords = remember(records, date) { records.filter { it.date == date } }
     val totalSec = dayRecords.sumOf { it.durationSec }
     val completedCount = dayRecords.count { it.completedAll }
 
@@ -165,7 +166,7 @@ fun HistoryDetailScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (record.completedAll) "第 ${index + 1} 次 · 完整完成" else "第 ${index + 1} 次 · 中途结束",
+                                text = if (record.completedAll) "第 ${index + 1} 次 · 完整完成" else "第 ${index + 1} 次 · 含跳过",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -179,9 +180,9 @@ fun HistoryDetailScreen(
                             )
                         }
                         Text(
-                            text = "%d%%".format(
-                                if (record.completedAll) 100 else (record.durationSec * 100 / 785)
-                            ),
+                            // 自定义计划的计划时长未入库,无法推算准确完成度;
+                            // 未完整完成时不再用 785s 硬编码分母制造错误百分比。
+                            text = if (record.completedAll) "100%" else "—",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = accent

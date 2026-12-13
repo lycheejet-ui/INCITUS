@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 训练期间持有 PARTIAL_WAKE_LOCK,保证锁屏后逐秒语音与换边震动不被 Doze 挂起 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 仅 Android 9 及以下保存分享卡片到相册时需要;10+ 走 MediaStore 无需权限 -->
     <uses-permission

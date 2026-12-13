@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,26 @@ fun PlanListScreen(
     val isDark = LocalIsDarkTheme.current
     val accent = palette.work(isDark)
 
-    var pendingDelete by remember { mutableStateOf<WorkoutPlanEntity?>(null) }
+    var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val pendingDelete = pendingDeleteId?.let { id -> plans.firstOrNull { it.id == id } }
+
+    // 内置计划的 785s 调度表是编译期常量,但 totalDurationSec() 每次都要分配
+    // ArrayList + 30 余个 TimelineSegment;下方 Column 处于 verticalScroll 中,
+    // 滚动时每帧重组都会重跑一遍。提到 remember 之后整页只在首次组合时构建一次。
+    val defaultSubtitle = remember {
+        "${Workout.DEFAULT_EXERCISES.size} 个动作 · " +
+            WorkoutTiming.formatDuration(WorkoutTiming.totalDurationSec(Workout.DEFAULT_EXERCISES))
+    }
+
+    // 自定义计划同理:每个计划都要 JSON 解码出动作数、再走 Locale 格式化为字符串。
+    // 结果只依赖 plans 的内容(Room 实体是 data class,结构相等),按索引与 plans 对齐,
+    // 循环内 O(1) 取用,避免每帧解码 + String.format。
+    val planSubtitles = remember(plans) {
+        plans.map { plan ->
+            val count = IdListCodec.decode(plan.exerciseIds).size
+            "$count 个动作 · ${WorkoutTiming.formatDuration(plan.totalSec)}"
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -98,7 +118,7 @@ fun PlanListScreen(
 
             PlanCard(
                 title = "内置默认计划",
-                subtitle = "${Workout.DEFAULT_EXERCISES.size} 个动作 · ${WorkoutTiming.formatDuration(WorkoutTiming.totalDurationSec(Workout.DEFAULT_EXERCISES))}",
+                subtitle = defaultSubtitle,
                 selected = preferredPlanId <= 0L,
                 accent = accent,
                 onClick = { onSelectPlan(-1L) },
@@ -108,16 +128,16 @@ fun PlanListScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            plans.forEach { plan ->
-                val count = IdListCodec.decode(plan.exerciseIds).size
+            // 下标与 plans 一一对应:planSubtitles 由同一个 plans 实例在 remember 内构建。
+            plans.forEachIndexed { index, plan ->
                 PlanCard(
                     title = plan.planName,
-                    subtitle = "$count 个动作 · ${WorkoutTiming.formatDuration(plan.totalSec)}",
+                    subtitle = planSubtitles[index],
                     selected = preferredPlanId == plan.id,
                     accent = accent,
                     onClick = { onSelectPlan(plan.id) },
                     onEdit = { onEditPlan(plan.id) },
-                    onDelete = { pendingDelete = plan }
+                    onDelete = { pendingDeleteId = plan.id }
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -170,17 +190,17 @@ fun PlanListScreen(
 
     pendingDelete?.let { plan ->
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { pendingDeleteId = null },
             title = { Text("删除计划") },
             text = { Text("确定删除「${plan.planName}」吗?此操作不可撤销。") },
             confirmButton = {
                 TextButton(onClick = {
                     onDeletePlan(plan.id)
-                    pendingDelete = null
+                    pendingDeleteId = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDeleteId = null }) { Text("取消") }
             }
         )
     }

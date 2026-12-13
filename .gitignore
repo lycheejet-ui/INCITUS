@@ -1,24 +1,94 @@
+# ---------------------------------------------------------------------------
 # OS & Editor
+# ---------------------------------------------------------------------------
 .DS_Store
+**/.DS_Store
+Thumbs.db
+desktop.ini
 .idea/
 *.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*~
 .workbuddy-ai/
 
+# ---------------------------------------------------------------------------
 # Local bundled toolchain & legacy scratch folders
+# ---------------------------------------------------------------------------
 .toolchain/
 backup_pictures/
 generated_animated_webp/
 
-# Android / Gradle build & local secrets
+# ---------------------------------------------------------------------------
+# Android / Gradle build output & caches
+# ---------------------------------------------------------------------------
+.gradle/
+.kotlin/
+.cxx/
+build/
+captures/
+*.hprof
+*.apk
+*.aab
+*.aar
+output.json
+lint-results*.xml
 INCITUS-Android/.gradle/
 INCITUS-Android/.kotlin/
 INCITUS-Android/build/
 INCITUS-Android/app/build/
 INCITUS-Android/dist/
+INCITUS-Android/captures/
+
+# ---------------------------------------------------------------------------
+# Secrets — must never be committed
+# Signing material (.jks/.keystore) and its credential file stay local only.
+# Only keystore.properties.example (CHANGE_ME placeholders) is tracked.
+# ---------------------------------------------------------------------------
+local.properties
 INCITUS-Android/local.properties
+keystore/
+keystore.properties
 INCITUS-Android/keystore/
 INCITUS-Android/keystore.properties
 *.jks
 *.keystore
-*.apk
-*.aab
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+*.p8
+id_rsa*
+id_ed25519*
+*.gpg
+.gnupg/
+
+# ---------------------------------------------------------------------------
+# Environment & credentials
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.env
+secrets.properties
+secrets.json
+credentials.json
+google-services.json
+.netrc
+.npmrc
+.pypirc
+
+# ---------------------------------------------------------------------------
+# Runtime data, databases, logs
+# ---------------------------------------------------------------------------
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+logs/

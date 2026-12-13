@@ -1,7 +1,11 @@
 package com.incitus.domain
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -217,6 +221,58 @@ class WorkoutEngineTest {
     }
 
     @Test
+    fun skip_rest_does_not_count_as_skipped_exercise() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+        clock.now = 40_000L // 第一段休息(35-49s)
+
+        e.skip()
+
+        assertEquals(0, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun skipping_every_segment_marks_all_exercises_skipped() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+
+        // 连点"跳过"直到结束:17 个动作段全部被跨越
+        repeat(64) {
+            if (e.lookup(e.elapsedSeconds()).phase == WorkoutPhase.FINISHED) return@repeat
+            clock.now += 1_000L
+            e.skip()
+        }
+
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(e.elapsedSeconds()).phase)
+        assertEquals(17, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun start_session_resets_skipped_counter() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+        clock.now = 10_000L
+        e.skip()
+        assertEquals(1, e.skippedExerciseCount)
+
+        e.reset()
+        e.startSession()
+
+        assertEquals(0, e.skippedExerciseCount)
+    }
+
+    @Test
+    fun side_switch_flash_window_tolerates_a_dropped_second() {
+        // 第 65s 是换边动作的第 15s,第 66s 仍应保持闪烁(容忍单帧丢失)
+        assertEquals(true, engine().lookup(65).sideSwitchFlashing)
+        assertEquals(true, engine().lookup(66).sideSwitchFlashing)
+        assertEquals(false, engine().lookup(67).sideSwitchFlashing)
+    }
+
+    @Test
     fun reset_clears_running_state() {        val clock = FakeClock(0L)
         val e = engine(clock)
         e.startSession()
@@ -273,5 +329,129 @@ class WorkoutEngineTest {
         e.startSession()
         clock.now = 785_000L
         assertEquals(1f, e.progress(), 0.0001f)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skip_wakes_running_flow_immediately() = runTest {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        val emitted = mutableListOf<WorkoutState>()
+
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        assertEquals(1, emitted.size)
+        assertEquals(WorkoutPhase.PRE_START, emitted.last().phase)
+
+        clock.now = 1_000L
+        e.skip()
+        runCurrent()
+
+        assertEquals(WorkoutPhase.EXERCISE, emitted.last().phase)
+        assertEquals(0, emitted.last().currentExerciseIndex)
+        job.cancel()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skip_while_paused_at_last_segment_finishes_with_paused_cleared() = runTest {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        val emitted = mutableListOf<WorkoutState>()
+        e.startSession()
+        clock.now = 760_000L
+        e.pause()
+
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        assertEquals(WorkoutPhase.EXERCISE, emitted.last().phase)
+        assertTrue(emitted.last().isPaused)
+
+        e.skip()
+        runCurrent()
+
+        assertEquals(WorkoutPhase.FINISHED, emitted.last().phase)
+        assertFalse(emitted.last().isPaused)
+        assertTrue(e.isFinished)
+        job.cancel()
+    }
+
+    @Test
+    fun very_short_single_exercise_plan_has_35s_and_no_rest() {
+        val shortPlan = listOf(Workout.DEFAULT_EXERCISES.first())
+        val e = WorkoutEngine(shortPlan, FakeClock())
+
+        assertEquals(35, e.totalDurationSec)
+        assertTrue(e.schedule.none { it.phase == WorkoutPhase.REST })
+        assertEquals(WorkoutPhase.PRE_START, e.lookup(4).phase)
+        assertEquals(WorkoutPhase.EXERCISE, e.lookup(5).phase)
+        assertEquals(WorkoutPhase.EXERCISE, e.lookup(34).phase)
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(35).phase)
+    }
+
+    @Test
+    fun two_exercise_plan_has_back_to_back_finale_without_rest() {
+        val twoPlan = Workout.DEFAULT_EXERCISES.take(2)
+        val e = WorkoutEngine(twoPlan, FakeClock())
+
+        assertEquals(65, e.totalDurationSec)
+        assertTrue(e.schedule.none { it.phase == WorkoutPhase.REST })
+        assertEquals(0, e.lookup(34).currentExerciseIndex)
+        assertEquals(1, e.lookup(35).currentExerciseIndex)
+        assertEquals(WorkoutPhase.FINISHED, e.lookup(65).phase)
+    }
+
+    @Test
+    fun rapid_consecutive_pause_resume_skip_keeps_monotonic_valid_state() {
+        val clock = FakeClock(0L)
+        val e = engine(clock)
+        e.startSession()
+
+        clock.now = 6_000L
+        var lastElapsed = e.elapsedSeconds()
+
+        e.pause()
+        clock.now = 8_000L
+        e.resume()
+        clock.now = 9_000L
+        e.skip()
+        e.pause()
+        e.skip()
+        clock.now = 12_000L
+        e.resume()
+
+        val snap = e.snapshot()
+        assertTrue(snap.elapsedInPhase >= 0)
+        assertTrue(e.elapsedSeconds() >= lastElapsed)
+        lastElapsed = e.elapsedSeconds()
+        assertEquals(50, lastElapsed)
+        assertEquals(WorkoutPhase.EXERCISE, snap.phase)
+        assertEquals(1, snap.currentExerciseIndex)
+        assertFalse(e.isPaused)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun pre_initialized_start_session_preserves_anchor_when_flow_collects() = runTest {
+        val clock = FakeClock(10_000L)
+        val e = engine(clock)
+        e.startSession()
+        val snap = e.snapshot()
+        assertEquals(WorkoutPhase.PRE_START, snap.phase)
+        assertEquals(0, snap.totalElapsed)
+
+        // Advance clock 1s before Flow collection starts; anchor must not be reset
+        clock.now = 11_000L
+        val emitted = mutableListOf<WorkoutState>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        runCurrent()
+
+        assertEquals(WorkoutPhase.PRE_START, emitted.first().phase)
+        assertEquals(1, emitted.first().totalElapsed)
+        job.cancel()
     }
 }

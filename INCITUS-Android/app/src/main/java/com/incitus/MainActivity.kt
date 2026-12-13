@@ -1,14 +1,9 @@
 package com.incitus
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -43,13 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.incitus.data.datastore.SettingsData
 import com.incitus.domain.WorkoutPhase
-import com.incitus.service.WorkoutService
 import com.incitus.ui.HistoryDetailScreen
 import com.incitus.ui.HistoryScreen
 import com.incitus.ui.OnboardingScreen
@@ -72,7 +66,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
 
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -80,9 +73,9 @@ class MainActivity : ComponentActivity() {
 
             val loaded = settings
             if (loaded == null) {
-                // DataStore 首帧加载占位,避免引导页闪一下
+                // DataStore 首帧加载占位,避免引导页闪一下与深色模式闪白
                 Surface(
-                    color = Color(0xFFFBF8F6),
+                    color = if (systemDark) Color(0xFF151413) else Color(0xFFF5F3F0),
                     modifier = Modifier.fillMaxSize()
                 ) {}
             } else {
@@ -113,22 +106,13 @@ class MainActivity : ComponentActivity() {
                     dynamicColor = loaded.useDynamicColor,
                     paletteIndex = loaded.colorTheme
                 ) {
-                    IncitusRoot(vm = vm, settings = loaded)
+                    IncitusRoot(
+                        vm = vm,
+                        settings = loaded,
+                        onRequestNotificationPermission = ::requestNotificationPermission
+                    )
                 }
             }
-        }
-
-        requestNotificationPermission()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent?.action == WorkoutService.ACTION_TOGGLE_PAUSE) {
-            vm.togglePause()
         }
     }
 
@@ -155,12 +139,18 @@ private val tabs = listOf(
 )
 
 @Composable
-private fun IncitusRoot(vm: AppViewModel, settings: SettingsData) {
+private fun IncitusRoot(
+    vm: AppViewModel,
+    settings: SettingsData,
+    onRequestNotificationPermission: () -> Unit
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val plans by vm.plans.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
     val activePlan by vm.activePlan.collectAsStateWithLifecycle()
+    val sessionPlan by vm.sessionPlan.collectAsStateWithLifecycle()
     val lastShare by vm.lastShare.collectAsStateWithLifecycle()
+    val displayPlan = sessionPlan ?: activePlan
 
     val palette = LocalIncitusPalette.current
     val isDark = LocalIsDarkTheme.current
@@ -170,15 +160,33 @@ private fun IncitusRoot(vm: AppViewModel, settings: SettingsData) {
     var editorPlanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailDate by rememberSaveable { mutableStateOf<String?>(null) }
     var showShare by rememberSaveable { mutableStateOf(false) }
+    var lastAutoShownShareSeed by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    // 仅"进行中"才算占用全屏与前台服务;FINISHED 后恢复底部导航,让用户能离开
+    // 仅在首次引导结束后再请求通知权限，避免系统权限弹窗压在引导页上
+    LaunchedEffect(showOnboarding) {
+        if (!showOnboarding) {
+            onRequestNotificationPermission()
+        }
+    }
+
+    // 仅"进行中"才算占用全屏、屏幕常亮与前台服务;FINISHED 后恢复底部导航,让用户能离开
     val workoutRunning = state.phase == WorkoutPhase.PRE_START ||
         state.phase == WorkoutPhase.EXERCISE ||
         state.phase == WorkoutPhase.REST
 
-    // 整轮跑完后自动生成并弹出分享卡片(每个会话一次)
+    val view = LocalView.current
+    DisposableEffect(workoutRunning) {
+        view.keepScreenOn = workoutRunning
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // 整轮跑完后自动生成并弹出分享卡片(每个会话/seed 仅自动弹出一次，重建不重复打开)
     LaunchedEffect(state.phase, lastShare) {
-        if (state.phase == WorkoutPhase.FINISHED && lastShare != null) {
+        val share = lastShare
+        if (state.phase == WorkoutPhase.FINISHED && share != null &&
+            lastAutoShownShareSeed != share.styleSeed
+        ) {
+            lastAutoShownShareSeed = share.styleSeed
             showShare = true
         }
     }
@@ -189,64 +197,6 @@ private fun IncitusRoot(vm: AppViewModel, settings: SettingsData) {
         } else {
             plans.firstOrNull { it.id == settings.preferredPlanId }?.planName ?: "内置默认计划"
         }
-    }
-
-    // ---------------- 前台服务生命周期 ----------------
-    val context = LocalContext.current
-    var service by remember { mutableStateOf<WorkoutService?>(null) }
-
-    DisposableEffect(Unit) {
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                service = (binder as? WorkoutService.LocalBinder)?.service
-            }
-
-            override fun onServiceDisconnected(name: ComponentName?) {
-                service = null
-            }
-        }
-        val bound = runCatching {
-            context.bindService(
-                Intent(context, WorkoutService::class.java),
-                connection,
-                Context.BIND_AUTO_CREATE
-            )
-        }.getOrDefault(false)
-        onDispose {
-            if (bound) runCatching { context.unbindService(connection) }
-            service = null
-        }
-    }
-
-    LaunchedEffect(workoutRunning) {
-        val intent = Intent(context, WorkoutService::class.java)
-        if (workoutRunning) {
-            runCatching { ContextCompat.startForegroundService(context, intent) }
-        } else {
-            service?.finish()
-            runCatching { context.stopService(intent) }
-        }
-    }
-
-    LaunchedEffect(state, service) {
-        val svc = service ?: return@LaunchedEffect
-        if (state.phase == WorkoutPhase.IDLE) return@LaunchedEffect
-        val title = when (state.phase) {
-            WorkoutPhase.REST -> "休息 ${state.remainingInPhase}s"
-            WorkoutPhase.FINISHED -> "训练完成"
-            WorkoutPhase.PRE_START -> "准备开始"
-            else -> state.currentExercise.chineseName
-        }
-        val text = when (state.phase) {
-            WorkoutPhase.REST -> {
-                val next = activePlan.getOrNull(state.currentExerciseIndex + 1)
-                if (next != null) "下一个:${next.chineseName}" else "即将进入下一个动作"
-            }
-            WorkoutPhase.FINISHED -> "点击查看训练卡片"
-            WorkoutPhase.PRE_START -> "第一个动作:${activePlan.firstOrNull()?.chineseName ?: ""}"
-            else -> "剩余 ${state.remainingInPhase}s · Block ${state.currentBlock}"
-        }
-        svc.update(title, text, state.isPaused)
     }
 
     // ---------------- 主体 ----------------
@@ -260,7 +210,7 @@ private fun IncitusRoot(vm: AppViewModel, settings: SettingsData) {
                 when (tab) {
                     0 -> WorkoutScreen(
                         state = state,
-                        plan = activePlan,
+                        plan = displayPlan,
                         planName = planName,
                         palette = palette,
                         isDark = isDark,

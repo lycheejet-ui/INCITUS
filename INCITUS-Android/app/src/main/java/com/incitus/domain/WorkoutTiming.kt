@@ -1,5 +1,7 @@
 package com.incitus.domain
 
+import java.util.Locale
+
 /**
  * 785s 调度表构建器(§5.1)。
  *
@@ -17,7 +19,6 @@ object WorkoutTiming {
     const val EXERCISE_SEC = 30
     const val REST_SEC = 15
     const val BLOCK_REST_SEC = 30
-    const val DEFAULT_TOTAL_SEC = 785
 
     /**
      * 依据动作序列构建时间轴。规则对内置计划与自定义计划通用:
@@ -97,6 +98,6 @@ object WorkoutTiming {
     fun formatDuration(totalSec: Int): String {
         val m = totalSec / 60
         val s = totalSec % 60
-        return "%02d:%02d".format(m, s)
+        return String.format(Locale.US, "%02d:%02d", m, s)
     }
 }
