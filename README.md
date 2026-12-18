@@ -2,7 +2,7 @@
 
 **INCITUS** 是一款离线优先、零广告、零账户的原生 Android HIIT 训练提示应用，专注于 **13 分 05 秒（785 秒）**、**4 个 Block × 17 个杠铃片与徒手动作** 的精准计时、双轨语音引导与双姿态教学示范。
 
-* **当前版本**：`v3.1.2`（`versionCode = 312`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
+* **当前版本**：`v3.1.3`（`versionCode = 313`，以 [app/build.gradle.kts](INCITUS-Android/app/build.gradle.kts) 为准）
 * **平台支持**：Android `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 * **作者**：Jethro Lai
 
@@ -51,7 +51,8 @@ Compose UI (Screens) ──collectAsStateWithLifecycle──► AppViewModel (UD
 
 * [Android 工程详细说明](INCITUS-Android/README.md) — 时间轴、17 动作资源契约、测试细节、签发与发布策略
 * [架构与 ADR 决策记录](ARCHITECTURE.md) — 分层架构图、关键数据流与工程权衡
-* [版本变更记录](CHANGELOG.md) — `v3.0.0` → `v3.1.0` → `v3.1.0-modernization` → `v3.1.2` 演进明细
+* [工程审查与性能证据](docs/ENGINEERING_REVIEW_2026-12-15.md) — 缺陷、回归验证、原始基准与已知风险
+* [版本变更记录](CHANGELOG.md) — `v3.0.0` → `v3.1.0` → `v3.1.0-modernization` → `v3.1.3` 演进明细
 * [权威软件设计文档](INCITUS_v3.0_Design_Document.md) — 产品设计规范、时间轴、音频脚本与持久化设计
 
 ---
@@ -76,7 +77,7 @@ Compose UI (Screens) ──collectAsStateWithLifecycle──► AppViewModel (UD
 ```bash
 cd INCITUS-Android
 
-# 1) 运行纯 JVM 单元测试（72 个用例）
+# 1) 运行纯 JVM 单元测试（116 个用例）
 ./gradlew --no-daemon testDebugUnitTest
 
 # 2) 运行 Android Lint 静态检查（0 error 门禁）
@@ -97,7 +98,7 @@ cd INCITUS-Android
 ```bash
 cd INCITUS-Android
 
-# 方式 A：在已连接的模拟器或设备上运行（4 个 Room + 11 个 Compose UI 测试）
+# 方式 A：在已连接的模拟器或设备上运行（8 个 Room/迁移 + 18 个 Compose UI + 7 个分享导出 + 1 个视频资源测试）
 ./gradlew --no-daemon connectedDebugAndroidTest
 
 # 方式 B：本地使用 Gradle Managed Devices (ciApi34: Pixel 6 API 34 aosp-atd)
@@ -107,7 +108,7 @@ cd INCITUS-Android
 ### 4. 发布与签名策略摘要
 
 * 仓库内仅提交模板 [INCITUS-Android/keystore.properties.example](INCITUS-Android/keystore.properties.example)，**严禁提交任何 `.jks` / `.keystore` / `keystore.properties`**。
-* CI 对 PR 默认构建**未签名 Release APK** 验证 R8 与资源压缩；正式个人/团队分发需配置本地 `keystore.properties` 或受保护的 GitHub Actions Secrets（详见 [INCITUS-Android/README.md §9](INCITUS-Android/README.md#9-发布与签名安全策略)）。
+* CI 对 PR 默认构建**未签名 Release APK** 验证 R8 与资源压缩；推送 `v*` Tag 时由 `.github/workflows/release.yml` 通过受保护的 GitHub Actions Secrets 解码签名 keystore，自动构建签名 Release APK/AAB、校验签名并创建 draft GitHub Release（详见 [INCITUS-Android/README.md §9](INCITUS-Android/README.md#9-发布与签名安全策略)）。
 
 ---
 
@@ -115,10 +116,11 @@ cd INCITUS-Android
 
 | 阶段 | 状态 | 内容摘要 |
 |---|---|---|
-| **v3.1.2（当前版本）** | 已发布 | 渐变相位对比度全链路 WCAG AA、死代码清理与重组期重复计算优化；叠加锁屏唤醒锁、横屏/大字号自适应、跳过完成度语义、设置流 IO 恢复、计划事务化更新、monochrome 图标；80 JVM + 15 仪器化测试 |
+| **v3.1.3（当前版本）** | 本地修订构建 | 暖纸白与炭黑视觉体系、训练总览重构、统一页面层级、主题文字对比度、17 个动作演示视频接入、分享卡片黑色圆角底板、历史记录删除/备注与单动作自定义时长（Room v2 迁移）、Tag 自动签名发布流水线；116 JVM + 34 仪器化测试 |
+| **v3.1.2** | 已发布 | 渐变相位对比度全链路 WCAG AA、死代码清理与重组期重复计算优化；叠加锁屏唤醒锁、横屏/大字号自适应、跳过完成度语义、设置流 IO 恢复、计划事务化更新、monochrome 图标；80 JVM + 15 仪器化测试 |
 | **v3.1** | 已发布 | 全套 17 张动作重绘 WebP、并发/生命周期/数据一致性修复、Room Schema 导出、Node 24 双 Job CI |
-| **v3.2（计划中）** | 规划与跟踪中 | 真机全功能回归验收（Issue #1）、正式签名密钥与 Tag 自动发布流水线（Issue #2）、CI 托管仪器化测试落地（Issue #3）与 Schema 迁移基础设施完善（Issue #4） |
-| **v4.0（远期规划）** | 需求孵化中 | 历史记录单条删除 / 备注管理及动作自定义训练/休息时长（Issue #5） |
+| **v3.2（进行中）** | 自动化已落地 | CI 托管仪器化测试（Issue #3）、Room Schema v1→v2 迁移基础设施（Issue #4）、正式签名 Secrets 与 Tag 自动发布（Issue #2）已完成；真机全功能回归验收（Issue #1）待物理设备执行，检查清单见 [docs/PHYSICAL_DEVICE_QA.md](docs/PHYSICAL_DEVICE_QA.md) |
+| **v4.0（远期规划）** | 需求已提前交付 | 历史记录单条删除 / 备注管理及动作自定义训练/休息时长（Issue #5）已在 v3.1.3 实现 |
 
 ---
 

@@ -25,9 +25,12 @@ generated_animated_webp/
 # Local-only working assets (not referenced by app code)
 # video/  : 720x1280 animated source clips behind the drawable-nodpi WebPs
 # review  : full source-embedding audit snapshot, regenerated on demand
-# Both are kept on disk for provenance but intentionally not distributed.
+# videos-720-compressed/ : staging copy of the 17 MP4s; the shipped copies live
+#                          in INCITUS-Android/app/src/main/assets/videos/
+# Kept on disk for provenance but intentionally not distributed.
 # ---------------------------------------------------------------------------
 video/
+videos-720-compressed/
 CLAUDE_CODE_REVIEW.md
 
 # ---------------------------------------------------------------------------

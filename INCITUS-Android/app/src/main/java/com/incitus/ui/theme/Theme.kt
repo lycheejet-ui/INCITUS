@@ -2,6 +2,8 @@ package com.incitus.ui.theme
 
 import android.os.Build
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -10,12 +12,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 
 val LocalIncitusPalette = staticCompositionLocalOf { IncitusPalettes.all[0] }
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
@@ -27,11 +32,21 @@ private val DarkSurface = Color(0xFF1E1C1B)
 
 private val IncitusTypography = Typography().let { base ->
     base.copy(
-        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Bold),
-        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        bodyMedium = base.bodyMedium.copy(fontSize = 13.sp, lineHeight = 21.sp),
+        labelSmall = base.labelSmall.copy(fontWeight = FontWeight.SemiBold)
     )
 }
+
+private val IncitusShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
 
 /** 超大倒计时数字专用样式(§6.3:110sp)。 */
 val CountdownTextStyle = TextStyle(
@@ -42,17 +57,9 @@ val CountdownTextStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
-@Composable
-fun IncitusTheme(
-    darkTheme: Boolean,
-    dynamicColor: Boolean,
-    paletteIndex: Int,
-    content: @Composable () -> Unit
-) {
-    val palette = IncitusPalettes.of(paletteIndex)
-    val context = LocalContext.current
-
-    val baseScheme = if (darkTheme) {
+/** Accent inks are separate from phase backgrounds so small text remains readable. */
+internal fun incitusColorScheme(darkTheme: Boolean, palette: IncitusPalette): ColorScheme =
+    if (darkTheme) {
         val work = palette.workColorDark
         darkColorScheme(
             primary = work,
@@ -61,8 +68,8 @@ fun IncitusTheme(
             onPrimaryContainer = lerp(work, Color.White, 0.55f),
             secondary = palette.restColorDark,
             onSecondary = contentOn(palette.restColorDark),
-            secondaryContainer = lerp(work, DarkSurface, 0.72f),
-            onSecondaryContainer = lerp(work, Color.White, 0.55f),
+            secondaryContainer = lerp(palette.restColorDark, DarkSurface, 0.72f),
+            onSecondaryContainer = lerp(palette.restColorDark, Color.White, 0.55f),
             background = DarkBackground,
             onBackground = Color(0xFFEDEAE6),
             surface = DarkSurface,
@@ -75,16 +82,16 @@ fun IncitusTheme(
             outlineVariant = Color(0xFF383432)
         )
     } else {
-        val work = palette.workColor
+        val work = palette.workColorDeep
         lightColorScheme(
             primary = work,
             onPrimary = contentOn(work),
-            primaryContainer = lerp(work, LightBackground, 0.84f),
-            onPrimaryContainer = lerp(work, Color.Black, 0.28f),
-            secondary = palette.restColor,
-            onSecondary = contentOn(palette.restColor),
-            secondaryContainer = lerp(work, LightBackground, 0.84f),
-            onSecondaryContainer = lerp(work, Color.Black, 0.28f),
+            primaryContainer = lerp(palette.workColor, LightBackground, 0.88f),
+            onPrimaryContainer = work,
+            secondary = palette.restColorDeep,
+            onSecondary = contentOn(palette.restColorDeep),
+            secondaryContainer = lerp(palette.restColor, LightBackground, 0.88f),
+            onSecondaryContainer = palette.restColorDeep,
             background = LightBackground,
             onBackground = Color(0xFF1E1C1A),
             surface = LightSurface,
@@ -98,6 +105,16 @@ fun IncitusTheme(
         )
     }
 
+@Composable
+fun IncitusTheme(
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    paletteIndex: Int,
+    content: @Composable () -> Unit
+) {
+    val palette = IncitusPalettes.of(paletteIndex)
+    val context = LocalContext.current
+    val baseScheme = remember(darkTheme, palette) { incitusColorScheme(darkTheme, palette) }
     val scheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
@@ -111,6 +128,7 @@ fun IncitusTheme(
         MaterialTheme(
             colorScheme = scheme,
             typography = IncitusTypography,
+            shapes = IncitusShapes,
             content = content
         )
     }

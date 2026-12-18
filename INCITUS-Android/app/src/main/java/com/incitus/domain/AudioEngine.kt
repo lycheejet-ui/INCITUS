@@ -91,6 +91,11 @@ class AudioEngine(
     }
 
     var enabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) stop()
+        }
 
     private var lastKey: String? = null
     private var halfwayPlayed = false

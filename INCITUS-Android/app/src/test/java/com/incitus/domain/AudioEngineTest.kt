@@ -263,4 +263,45 @@ class AudioEngineTest {
         throwB = true
         assertTrue(!engine.isActive())
     }
+    @Test
+    fun disabling_audio_immediately_stops_both_tracks_and_is_idempotent() {
+        var stopsA = 0
+        var stopsB = 0
+        val a = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() { stopsA++ }
+            override fun release() = Unit
+        }
+        val b = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() { stopsB++ }
+            override fun release() = Unit
+        }
+        val engine = AudioEngine(a, b)
+        engine.onTick(exerciseState())
+        engine.onTick(exerciseState(elapsedInPhase = 2, totalElapsed = 7))
+
+        engine.enabled = false
+        engine.enabled = false
+
+        assertEquals(1, stopsA)
+        assertEquals(1, stopsB)
+    }
+
+    @Test
+    fun muting_still_stops_track_b_if_track_a_stop_throws() {
+        var stoppedB = false
+        val a = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() { error("decoder unavailable") }
+            override fun release() = Unit
+        }
+        val b = object : AudioTrack {
+            override fun play(assetName: String) = Unit
+            override fun stop() { stoppedB = true }
+            override fun release() = Unit
+        }
+        AudioEngine(a, b).enabled = false
+        assertTrue(stoppedB)
+    }
 }

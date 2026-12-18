@@ -108,7 +108,7 @@ jobs:
           api-level: 34
           target: aosp_atd
           arch: x86_64
-          profile: Galaxy Nexus
+          profile: pixel_6
           cores: 2
           ram-size: 2048M
           disk-size: 2048M

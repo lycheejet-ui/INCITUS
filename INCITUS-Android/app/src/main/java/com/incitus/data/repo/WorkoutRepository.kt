@@ -11,9 +11,7 @@ import java.util.Locale
 /**
  * 训练历史仓储(§9.7)。ViewModel 只依赖接口,便于单测替换。
  *
- * 接口面刻意收窄到生产实际使用的三条:订阅历史、写入一次完成记录、以及时间工具。
- * 早期预留的 `observeTrainedDates` / `observeSessionCount` / `latest` / `delete`
- * 在生产代码中零调用(历史页直接订阅全量列表后在内存派生所需视图),已移除。
+ * 除订阅与写入外,支持单条记录的删除 / 撤销恢复以及备注更新。
  */
 interface WorkoutRepository {
     fun observeHistory(): Flow<List<WorkoutHistoryEntity>>
@@ -24,6 +22,15 @@ interface WorkoutRepository {
         completedAll: Boolean,
         note: String? = null
     ): Long
+
+    /** 删除单条历史记录。 */
+    suspend fun deleteRecord(id: Long)
+
+    /** 撤销删除:用原 id 重新插入被删除的记录。 */
+    suspend fun restoreRecord(entity: WorkoutHistoryEntity)
+
+    /** 更新单条历史记录的备注;`null` 表示清空。 */
+    suspend fun updateNote(id: Long, note: String?)
 }
 
 class WorkoutRepositoryImpl(
@@ -52,6 +59,14 @@ class WorkoutRepositoryImpl(
             )
         )
     }
+
+    override suspend fun deleteRecord(id: Long) = dao.deleteById(id)
+
+    override suspend fun restoreRecord(entity: WorkoutHistoryEntity) {
+        dao.insert(entity)
+    }
+
+    override suspend fun updateNote(id: Long, note: String?) = dao.updateNote(id, note)
 }
 
 /** yyyy-MM-dd 工具,UI 与仓储共用。 */

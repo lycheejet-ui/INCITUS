@@ -20,8 +20,8 @@ android {
         applicationId = "com.incitus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 312
-        versionName = "3.1.2"
+        versionCode = 313
+        versionName = "3.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         resourceConfigurations += listOf("zh")
@@ -129,6 +129,7 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("sh.calvin.reorderable:reorderable:2.4.0")
 
@@ -146,4 +147,31 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+}
+
+// Host-only profiling code stays outside Android's boot classpath and APK.
+val benchmarkClasspath = files(
+    layout.buildDirectory.dir("tmp/kotlin-classes/debug"),
+    layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes"),
+    providers.provider { configurations.getByName("debugUnitTestRuntimeClasspath") }
+)
+val compileWorkoutBenchmark by tasks.registering(JavaCompile::class) {
+    dependsOn("compileDebugJavaWithJavac")
+    source("src/benchmark/java")
+    classpath = benchmarkClasspath
+    destinationDirectory.set(layout.buildDirectory.dir("classes/benchmark"))
+    options.release.set(17)
+}
+tasks.register<JavaExec>("benchmarkWorkout") {
+    group = "verification"
+    description = "Measure workout timing and lookup CPU/allocation costs with JFR profiling"
+    dependsOn(compileWorkoutBenchmark)
+    mainClass.set("com.incitus.benchmark.WorkoutPerformanceBenchmark")
+    classpath = files(compileWorkoutBenchmark.flatMap { it.destinationDirectory }, benchmarkClasspath)
+    jvmArgs("-Xms256m", "-Xmx256m")
+    systemProperty(
+        "benchmark.outputDir",
+        providers.gradleProperty("benchmarkOutputDir")
+            .getOrElse(layout.buildDirectory.dir("reports/benchmarks").get().asFile.absolutePath)
+    )
 }

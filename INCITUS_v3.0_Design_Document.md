@@ -49,7 +49,7 @@ INCITUS 是一款专为 HIIT 训练设计的 Android 原生应用,聚焦高强�
 1. **零学习成本**:打开即练,无需注册登录
 2. **防漂移精准**:单调时钟内核,785s 误差 < 1 秒
 3. **全沉浸体验**:训练时全屏,无弹窗无广告
-4. **最小包体**:目标 Release APK < 8 MB(v3.0 放宽 1 MB,容纳分享卡片与引导页素材)
+4. **包体透明**:优化本地资源与启动性能,记录并报告实际 APK 体积;不设固定大小上限,不牺牲离线素材质量
 5. **离线优先**:全部语音图片本地化,无网络依赖
 
 ### 1.4 v3.0 新增产品目标
@@ -627,7 +627,7 @@ app/
 - [ ] 深色模式所有屏幕显示正常(**F16**)
 - [ ] TalkBack 读屏可完整朗读所有关键元素(**F17**)
 - [ ] 核心模块单元测试通过率 100%,行覆盖 ≥ 70%(**F18**)
-- [ ] Release APK < 8 MB(v3.0 放宽 1 MB),冷启动 < 1.5s
+- [ ] 记录 Release APK 实际体积,冷启动 < 1.5s
 
 ---
 
@@ -803,7 +803,7 @@ PlanRepositoryTest(用 Room in-memory):
 
 - **配图命名契约正式确认**:`name_<prefix>.webp`(非文档 §8.3 旧风格的 `exercise_01_` 前缀)
 - **总时长计算修正**:动作间休息为 12 次(不是 v2.3 笔误的 11 次),数学总和 785s
-- **APK 大小目标放宽**:从 < 7 MB 调整为 < 8 MB,容纳新增素材
+- **包体策略调整**:取消固定 APK 大小上限,按离线素材质量实测并报告实际体积
 - **DataStore 新增 `useDarkTheme` 字段**
 
 ### 15.4 依赖变更
@@ -896,4 +896,4 @@ PlanRepositoryTest(用 Room in-memory):
 
 ## 附录:给接手 AI 的一句话总结
 
-> **你继承的是一份 v2.3 完成度 90% 的 Android Compose 工程。资源(17 张 WebP + 49 条 OGG)已全部对齐 v3.0 命名契约(`name_<prefix>.*`),计时内核与音频引擎已完工。你需要做的是把 v2.3 标为"待开发"的 F10 / F11 升级为必做,并新增 F14-F19 共 6 个功能,把工程做到 feature-complete,单元测试覆盖率 ≥ 70%,APK < 8 MB。详细任务拆解见第 12 章里程碑;AI Prompt 见第 13 章可直接粘贴到 Cursor。资源在 `C:\Users\zhijiel\Downloads\INCITUS\Picture` 与 `\Voice`,工程在 `C:\Users\zhijiel\INCITUS-Android\`。**
+> **你继承的是一份 v2.3 完成度 90% 的 Android Compose 工程。资源(17 张 WebP + 49 条 OGG)已全部对齐 v3.0 命名契约(`name_<prefix>.*`),计时内核与音频引擎已完工。你需要做的是把 v2.3 标为"待开发"的 F10 / F11 升级为必做,并新增 F14-F19 共 6 个功能,把工程做到 feature-complete,单元测试覆盖率 ≥ 70%。按离线素材质量与设备体验优化并报告实际 APK 体积,不设固定上限。详细任务拆解见第 12 章里程碑;AI Prompt 见第 13 章可直接粘贴到 Cursor。资源在 `C:\Users\zhijiel\Downloads\INCITUS\Picture` 与 `\Voice`,工程在 `C:\Users\zhijiel\INCITUS-Android\`。**

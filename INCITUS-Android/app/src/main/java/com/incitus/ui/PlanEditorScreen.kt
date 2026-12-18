@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import com.incitus.AppViewModel
 import com.incitus.data.repo.IdListCodec
 import com.incitus.domain.Exercise
+import com.incitus.domain.ExerciseTiming
+import com.incitus.domain.ExerciseTimingCodec
 import com.incitus.domain.Workout
 import com.incitus.domain.WorkoutTiming
 import com.incitus.ui.components.DragHandleGlyph
@@ -94,7 +96,11 @@ fun PlanEditorRoute(
         } else {
             val plan = vm.loadPlanForEdit(planId)
             name = plan?.planName ?: "训练计划"
-            exercises = Workout.fromIds(IdListCodec.decode(plan?.exerciseIds))
+            val timings = ExerciseTimingCodec.decode(plan?.timingOverrides)
+            exercises = ExerciseTimingCodec.apply(
+                Workout.fromIds(IdListCodec.decode(plan?.exerciseIds)),
+                timings
+            )
                 .distinctBy { it.id }
                 .ifEmpty { Workout.DEFAULT_EXERCISES }
         }
@@ -106,11 +112,12 @@ fun PlanEditorRoute(
             planId = planId,
             initialName = name,
             initialExercises = exercises,
-            onSave = { newName, ids ->
+            onSave = { newName, ids, timings ->
                 vm.savePlan(
                     planId = planId,
                     name = newName,
                     exerciseIds = ids,
+                    timings = timings,
                     onSaved = { onBack() },
                     onError = { saveErrorSignal++ }
                 )
@@ -134,7 +141,7 @@ fun PlanEditorScreen(
     planId: Long,
     initialName: String,
     initialExercises: List<Exercise>,
-    onSave: (String, List<Int>) -> Unit,
+    onSave: (String, List<Int>, Map<Int, ExerciseTiming>) -> Unit,
     onBack: () -> Unit,
     saveErrorSignal: Int = 0
 ) {
@@ -146,15 +153,34 @@ fun PlanEditorScreen(
     val initialEncodedIds = remember(planId, initialExercises) {
         IdListCodec.encode(initialExercises.map { it.id })
     }
+    val initialEncodedTimings = remember(planId, initialExercises) {
+        ExerciseTimingCodec.encode(
+            initialExercises.mapNotNull { exercise ->
+                val base = Workout.byId(exercise.id) ?: return@mapNotNull null
+                if (exercise.durationSec != base.durationSec || exercise.restSec != base.restSec) {
+                    exercise.id to ExerciseTiming(exercise.durationSec, exercise.restSec)
+                } else {
+                    null
+                }
+            }.toMap()
+        )
+    }
     var name by rememberSaveable(planId) { mutableStateOf(initialName) }
     var encodedIds by rememberSaveable(planId) {
         mutableStateOf(initialEncodedIds)
     }
-    val items = remember(encodedIds) { Workout.fromIds(IdListCodec.decode(encodedIds)) }
+    var encodedTimings by rememberSaveable(planId) {
+        mutableStateOf(initialEncodedTimings)
+    }
+    val timings = remember(encodedTimings) { ExerciseTimingCodec.decode(encodedTimings) }
+    val items = remember(encodedIds, timings) {
+        ExerciseTimingCodec.apply(Workout.fromIds(IdListCodec.decode(encodedIds)), timings)
+    }
     val currentItems by rememberUpdatedState(items)
     var showRename by rememberSaveable(planId) { mutableStateOf(false) }
     var showAdd by rememberSaveable(planId) { mutableStateOf(false) }
     var showDiscardConfirm by rememberSaveable(planId) { mutableStateOf(false) }
+    var timingEditorTarget by remember { mutableStateOf<Exercise?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
     // 保存失败时由 Route 递增信号:复位按钮并提示,避免永久卡在"保存中"
@@ -165,7 +191,9 @@ fun PlanEditorScreen(
         }
     }
 
-    val hasUnsavedChanges = name.trim() != initialName.trim() || encodedIds != initialEncodedIds
+    val hasUnsavedChanges = name.trim() != initialName.trim() ||
+        encodedIds != initialEncodedIds ||
+        encodedTimings != initialEncodedTimings
     val handleBack: () -> Unit = {
         if (hasUnsavedChanges && !isSaving) {
             showDiscardConfirm = true
@@ -222,7 +250,7 @@ fun PlanEditorScreen(
                         onClick = {
                             if (canSave) {
                                 isSaving = true
-                                onSave(name.ifBlank { "训练计划" }, items.map { it.id })
+                                onSave(name.ifBlank { "训练计划" }, items.map { it.id }, timings)
                             }
                         },
                         modifier = Modifier.semantics { contentDescription = "保存计划" }
@@ -332,6 +360,7 @@ fun PlanEditorScreen(
                                     encodedIds = IdListCodec.encode(
                                         currentItems.filterNot { it.id == exercise.id }.map { it.id }
                                     )
+                                    encodedTimings = ExerciseTimingCodec.encode(timings - exercise.id)
                                     true
                                 } else {
                                     false
@@ -364,6 +393,7 @@ fun PlanEditorScreen(
                                 exercise = exercise,
                                 accent = accent,
                                 isDragging = isDragging,
+                                onEditTiming = { timingEditorTarget = exercise },
                                 dragHandle = {
                                     Box(
                                         modifier = Modifier
@@ -440,6 +470,110 @@ fun PlanEditorScreen(
             }
         )
     }
+
+    timingEditorTarget?.let { target ->
+        val base = Workout.byId(target.id) ?: target
+        val current = timings[target.id]
+        TimingEditDialog(
+            exerciseName = target.chineseName,
+            initialWorkSec = current?.workSec ?: target.durationSec,
+            initialRestSec = current?.restSec ?: target.restSec,
+            defaultWorkSec = base.durationSec,
+            defaultRestSec = base.restSec,
+            onDismiss = { timingEditorTarget = null },
+            onConfirm = { timing ->
+                encodedTimings = ExerciseTimingCodec.encode(
+                    if (timing == null) timings - target.id else timings + (target.id to timing)
+                )
+                timingEditorTarget = null
+            }
+        )
+    }
+}
+
+/**
+ * 单动作节奏编辑对话框:动作时长必填,休息时长留空表示沿用默认规则。
+ */
+@Composable
+private fun TimingEditDialog(
+    exerciseName: String,
+    initialWorkSec: Int,
+    initialRestSec: Int?,
+    defaultWorkSec: Int,
+    defaultRestSec: Int?,
+    onDismiss: () -> Unit,
+    onConfirm: (ExerciseTiming?) -> Unit
+) {
+    var workText by rememberSaveable(exerciseName, initialWorkSec) {
+        mutableStateOf(initialWorkSec.toString())
+    }
+    var restText by rememberSaveable(exerciseName, initialRestSec) {
+        mutableStateOf(initialRestSec?.toString() ?: "")
+    }
+    val parsedWork = workText.trim().toIntOrNull()
+    val parsedRest = if (restText.isBlank()) null else restText.trim().toIntOrNull()
+    val workValid = parsedWork != null &&
+        parsedWork in ExerciseTiming.MIN_WORK_SEC..ExerciseTiming.MAX_WORK_SEC
+    val restValid = restText.isBlank() || (
+        parsedRest != null && parsedRest in ExerciseTiming.MIN_REST_SEC..ExerciseTiming.MAX_REST_SEC
+        )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("调整时长 · $exerciseName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = workText,
+                    onValueChange = { workText = it.filter(Char::isDigit).take(3) },
+                    singleLine = true,
+                    label = { Text("动作时长（秒）") },
+                    isError = !workValid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "动作时长输入" }
+                )
+                OutlinedTextField(
+                    value = restText,
+                    onValueChange = { restText = it.filter(Char::isDigit).take(3) },
+                    singleLine = true,
+                    label = { Text("休息时长（秒）") },
+                    placeholder = { Text("留空使用默认节奏") },
+                    isError = !restValid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "休息时长输入" }
+                )
+                Text(
+                    text = "动作 ${ExerciseTiming.MIN_WORK_SEC}–${ExerciseTiming.MAX_WORK_SEC} 秒；" +
+                        "休息 ${ExerciseTiming.MIN_REST_SEC}–${ExerciseTiming.MAX_REST_SEC} 秒，留空沿用默认",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = { onConfirm(null) },
+                    modifier = Modifier.semantics { contentDescription = "恢复默认时长" }
+                ) {
+                    Text("恢复默认")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = workValid && restValid,
+                onClick = {
+                    val work = parsedWork ?: return@TextButton
+                    val timing = ExerciseTiming(work, parsedRest)
+                    val isDefault = timing.workSec == defaultWorkSec && timing.restSec == defaultRestSec
+                    onConfirm(if (isDefault) null else timing)
+                },
+                modifier = Modifier.semantics { contentDescription = "确认调整时长" }
+            ) { Text("确定") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 
 @Composable
@@ -448,6 +582,7 @@ private fun ExerciseEditRow(
     exercise: Exercise,
     accent: Color,
     isDragging: Boolean,
+    onEditTiming: () -> Unit,
     dragHandle: @Composable () -> Unit
 ) {
     Surface(
@@ -493,11 +628,22 @@ private fun ExerciseEditRow(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Block ${exercise.blockNo} · ${exercise.durationSec}s" +
-                        if (exercise.hasSideSwitch) " · 换边" else "",
+                    text = buildString {
+                        append("Block ${exercise.blockNo} · ${exercise.durationSec}s")
+                        exercise.restSec?.let { append(" · 休息 ${it}s") }
+                        if (exercise.hasSideSwitch) append(" · 换边")
+                    },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            TextButton(
+                onClick = onEditTiming,
+                modifier = Modifier.semantics {
+                    contentDescription = "调整 ${exercise.chineseName} 时长"
+                }
+            ) {
+                Text("时长", fontSize = 12.sp, color = accent)
             }
             dragHandle()
         }

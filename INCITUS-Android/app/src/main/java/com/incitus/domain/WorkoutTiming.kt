@@ -65,13 +65,7 @@ object WorkoutTiming {
             cursor += ex.durationSec
 
             if (i < exercises.lastIndex) {
-                val next = exercises[i + 1]
-                val restSec = when {
-                    // 终曲:最后两个动作背靠背
-                    i == exercises.lastIndex - 1 -> 0
-                    next.blockNo != ex.blockNo -> BLOCK_REST_SEC
-                    else -> REST_SEC
-                }
+                val restSec = restAfter(exercises, i)
                 if (restSec > 0) {
                     out += TimelineSegment(
                         index = out.size,
@@ -80,7 +74,7 @@ object WorkoutTiming {
                         phase = WorkoutPhase.REST,
                         exerciseIndex = i,
                         blockNo = ex.blockNo,
-                        isBlockRest = restSec == BLOCK_REST_SEC
+                        isBlockRest = ex.restSec == null && restSec == BLOCK_REST_SEC
                     )
                     cursor += restSec
                 }
@@ -91,8 +85,29 @@ object WorkoutTiming {
     }
 
     /** 计划总时长(秒),用于计划列表与编辑器预估。 */
-    fun totalDurationSec(exercises: List<Exercise>): Int =
-        buildSchedule(exercises).lastOrNull()?.endSec ?: 0
+    fun totalDurationSec(exercises: List<Exercise>): Int {
+        var total = PRE_START_SEC
+        for (index in exercises.indices) {
+            total += exercises[index].durationSec + restAfter(exercises, index)
+        }
+        return total
+    }
+
+    /**
+     * 时间轴与总时长共用休息规则,避免两个计算路径随业务演进分叉。
+     *
+     * 优先使用动作自身的 [Exercise.restSec] 覆盖;未设置时沿用默认节奏。
+     * 最后一个动作之后不插入休息。
+     */
+    private fun restAfter(exercises: List<Exercise>, index: Int): Int {
+        if (index >= exercises.lastIndex) return 0
+        exercises[index].restSec?.let { return it.coerceAtLeast(0) }
+        return when {
+            index >= exercises.lastIndex - 1 -> 0
+            exercises[index + 1].blockNo != exercises[index].blockNo -> BLOCK_REST_SEC
+            else -> REST_SEC
+        }
+    }
 
     /** 计划总时长文本,如 "13:05"。 */
     fun formatDuration(totalSec: Int): String {

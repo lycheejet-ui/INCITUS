@@ -2,6 +2,9 @@ package com.incitus.data.repo
 
 import com.incitus.data.db.WorkoutPlanDao
 import com.incitus.data.db.WorkoutPlanEntity
+import com.incitus.domain.Exercise
+import com.incitus.domain.ExerciseTiming
+import com.incitus.domain.ExerciseTimingCodec
 import com.incitus.domain.Workout
 import com.incitus.domain.WorkoutTiming
 import kotlinx.coroutines.flow.Flow
@@ -24,60 +27,85 @@ object IdListCodec {
     }
 }
 
-/**
- * 训练计划仓储(v3.0 F14)。
- *
- * 界面侧的所有写入都走 [updatePlan](改名与换动作在同一事务内完成),
- * 因此独立的 [renamePlan] / [updateExercises] 没有调用方,已移除;
- * DAO 层的 `rename` / `updateExercises` 仍保留,因为 [updatePlan] 依赖它们。
- */
+/** 训练计划仓储(v3.0 F14)。名称、动作、总时长与时长覆盖通过单条 SQL 原子更新。 */
 interface PlanRepository {
     fun observePlans(): Flow<List<WorkoutPlanEntity>>
     suspend fun getPlan(id: Long): WorkoutPlanEntity?
-    suspend fun createPlan(name: String, exerciseIds: List<Int>): Long
 
-    /** 原子地更新名称与动作列表(单事务),避免两步写入之间被中断产生半更新数据。 */
-    suspend fun updatePlan(id: Long, name: String, exerciseIds: List<Int>)
+    suspend fun createPlan(
+        name: String,
+        exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming> = emptyMap()
+    ): Long
+
+    /** 原子地更新名称、动作列表与单动作时长覆盖(单事务),避免两步写入之间产生半更新数据。 */
+    suspend fun updatePlan(
+        id: Long,
+        name: String,
+        exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming> = emptyMap()
+    )
 
     suspend fun deletePlan(id: Long)
 }
 
-/**
- * @param inTransaction 事务执行器。生产环境注入 `RoomDatabase.withTransaction`,
- *   保证"改名 + 换动作"两次写入要么全部生效、要么全部回滚;纯 JVM 单测默认直接执行。
- */
 class PlanRepositoryImpl(
     private val dao: WorkoutPlanDao,
-    private val now: () -> Long = { System.currentTimeMillis() },
-    private val inTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() }
+    private val now: () -> Long = { System.currentTimeMillis() }
 ) : PlanRepository {
 
     override fun observePlans(): Flow<List<WorkoutPlanEntity>> = dao.observeAll()
 
     override suspend fun getPlan(id: Long): WorkoutPlanEntity? = dao.getById(id)
 
-    override suspend fun createPlan(name: String, exerciseIds: List<Int>): Long {
-        val exercises = Workout.fromIds(exerciseIds)
+    override suspend fun createPlan(
+        name: String,
+        exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming>
+    ): Long {
+        val resolved = resolve(exerciseIds, timings)
         return dao.insert(
             WorkoutPlanEntity(
                 planName = name,
-                exerciseIds = IdListCodec.encode(Workout.idsOf(exercises)),
-                totalSec = WorkoutTiming.totalDurationSec(exercises),
-                updatedAt = now()
+                exerciseIds = IdListCodec.encode(Workout.idsOf(resolved.exercises)),
+                totalSec = WorkoutTiming.totalDurationSec(resolved.exercises),
+                updatedAt = now(),
+                timingOverrides = ExerciseTimingCodec.encode(resolved.timings)
             )
         )
     }
 
-    override suspend fun updatePlan(id: Long, name: String, exerciseIds: List<Int>) {
-        val exercises = Workout.fromIds(exerciseIds)
-        val ids = IdListCodec.encode(Workout.idsOf(exercises))
-        val totalSec = WorkoutTiming.totalDurationSec(exercises)
+    override suspend fun updatePlan(
+        id: Long,
+        name: String,
+        exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming>
+    ) {
+        val resolved = resolve(exerciseIds, timings)
+        val ids = IdListCodec.encode(Workout.idsOf(resolved.exercises))
+        val totalSec = WorkoutTiming.totalDurationSec(resolved.exercises)
         val updatedAt = now()
-        inTransaction {
-            dao.rename(id, name, updatedAt)
-            dao.updateExercises(id, ids, totalSec, updatedAt)
-        }
+        dao.updatePlan(id, name, ids, totalSec, updatedAt, ExerciseTimingCodec.encode(resolved.timings))
     }
 
     override suspend fun deletePlan(id: Long) = dao.deleteById(id)
+
+    /** 过滤未知 id 的覆盖,保证存储的覆盖与动作列表一一对应。 */
+    private fun resolve(
+        exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming>
+    ): ResolvedPlan {
+        val exercises = Workout.fromIds(exerciseIds)
+        val knownIds = exercises.map { it.id }.toSet()
+        val filtered = timings.filterKeys { it in knownIds }
+        return ResolvedPlan(
+            exercises = ExerciseTimingCodec.apply(exercises, filtered),
+            timings = filtered
+        )
+    }
+
+    private data class ResolvedPlan(
+        val exercises: List<Exercise>,
+        val timings: Map<Int, ExerciseTiming>
+    )
 }

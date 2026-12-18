@@ -1,9 +1,10 @@
 package com.incitus.ui
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,8 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.BuildConfig
 import com.incitus.data.datastore.SettingsData
+import com.incitus.ui.components.PageHeader
 import com.incitus.ui.theme.IncitusPalettes
 import com.incitus.ui.theme.LocalIsDarkTheme
+import com.incitus.ui.theme.contentOn
 
 /**
  * 设置页(F05 / F12 / F16)。
@@ -70,57 +75,72 @@ fun SettingsScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 24.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "设置",
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+        PageHeader(
+            eyebrow = "MAKE IT YOURS",
+            title = "设置",
+            subtitle = "调整外观与训练提醒，找到舒服的节奏。",
+            modifier = Modifier.padding(top = 24.dp)
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(24.dp))
 
         // 主题配色
         SettingsCard {
-            SectionTitle("主题配色", "训练相位色独立于系统取色,不受 Dynamic Color 影响")
+            SectionTitle("主题配色", "为训练与休息，选一组喜欢的颜色")
             Spacer(Modifier.height(14.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 IncitusPalettes.all.forEachIndexed { index, palette ->
                     val selected = settings.colorTheme == index
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier.width(60.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
-                                .background(palette.workBackground(isDark))
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onColorTheme(index) }
+                                )
                                 .then(
                                     if (selected) {
-                                        Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                                     } else Modifier
                                 )
-                                .clickable { onColorTheme(index) }
                                 .semantics {
                                     contentDescription = "${palette.label}${if (selected) ",已选中" else ""}"
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(palette.workBackground(isDark), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = contentOn(palette.workBackground(isDark)),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = palette.label,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = if (selected) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
@@ -143,7 +163,7 @@ fun SettingsScreen(
 
         // 深色模式
         SettingsCard {
-            SectionTitle("主题模式", "深色变体为 5 套配色分别调校")
+            SectionTitle("主题模式", "选择舒适的明暗风格")
             Spacer(Modifier.height(12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 val labels = listOf("跟随系统", "浅色", "深色")
@@ -183,7 +203,7 @@ fun SettingsScreen(
         SettingsCard {
             ToggleRow(
                 title = "语音提示",
-                subtitle = "动作名 + 要点 + 系统提示(共 49 条本地音频)",
+                subtitle = "动作名称、动作要点与节奏提醒",
                 checked = settings.audioEnabled,
                 onCheckedChange = onAudio
             )
@@ -194,7 +214,7 @@ fun SettingsScreen(
                 )
                 ToggleRow(
                     title = "动态取色",
-                    subtitle = "Android 12+ 跟随壁纸取色(仅影响界面,不影响训练相位色)",
+                    subtitle = "界面跟随壁纸配色，训练配色独立保留",
                     checked = settings.useDynamicColor,
                     onCheckedChange = onDynamicColor
                 )
@@ -210,23 +230,23 @@ fun SettingsScreen(
             InfoRow("版本", BuildConfig.VERSION_NAME)
             InfoRow("作者", "Jethro Lai")
             InfoRow("总时长", "13 分 05 秒(785s)")
-            InfoRow("结构", "4 Block · 17 动作 · 49 条语音 · 17 张配图")
-            InfoRow("数据", "全部本地存储,无网络请求")
+            InfoRow("结构", "4 组 · 17 个动作 · 49 条语音")
+            InfoRow("数据", "离线可用，训练数据保存在本机")
         }
 
-        Spacer(Modifier.height(100.dp))
+        Spacer(Modifier.height(32.dp))
     }
 }
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp)) { content() }
+        Column(Modifier.padding(20.dp)) { content() }
     }
 }
 
@@ -234,15 +254,15 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 private fun SectionTitle(title: String, subtitle: String?) {
     Text(
         text = title,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface
     )
     if (subtitle != null) {
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = subtitle,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -258,6 +278,7 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp))
             .toggleable(
                 value = checked,
@@ -277,7 +298,7 @@ private fun ToggleRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -302,7 +323,8 @@ private fun InfoRow(label: String, value: String) {
         Text(
             text = value,
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
         )
     }
 }

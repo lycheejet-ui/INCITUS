@@ -273,7 +273,8 @@ class WorkoutEngineTest {
     }
 
     @Test
-    fun reset_clears_running_state() {        val clock = FakeClock(0L)
+    fun reset_clears_running_state() {
+        val clock = FakeClock(0L)
         val e = engine(clock)
         e.startSession()
         clock.now = 5_000L
@@ -452,6 +453,111 @@ class WorkoutEngineTest {
 
         assertEquals(WorkoutPhase.PRE_START, emitted.first().phase)
         assertEquals(1, emitted.first().totalElapsed)
+        job.cancel()
+    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reset_wakes_and_terminates_a_paused_collector() = runTest {
+        val e = engine()
+        val emitted = mutableListOf<WorkoutState>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { emitted += it }
+        }
+        e.pause()
+        runCurrent()
+        val beforeReset = emitted.size
+
+        e.reset()
+        runCurrent()
+
+        assertTrue("Reset must terminate the old collection immediately", job.isCompleted)
+        assertEquals(beforeReset, emitted.size)
+        assertEquals(WorkoutPhase.IDLE, e.snapshot().phase)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun old_collector_cannot_follow_a_restarted_session() = runTest {
+        val e = engine()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            e.start().collect { }
+        }
+        e.reset()
+        e.startSession()
+        runCurrent()
+        testScheduler.advanceTimeBy(1_001)
+        runCurrent()
+
+        assertTrue("A previous collector must not run the new session", job.isCompleted)
+        assertTrue(e.isRunning)
+    }
+
+    @Test
+    fun engine_owns_a_snapshot_of_the_input_plan() {
+        val plan = Workout.DEFAULT_EXERCISES.take(2).toMutableList()
+        val e = WorkoutEngine(plan, FakeClock())
+        plan.clear()
+
+        assertEquals(2, e.exercises.size)
+        assertEquals(Workout.DEFAULT_EXERCISES[1], e.lookup(35).currentExercise)
+        assertEquals(65, e.totalDurationSec)
+    }
+
+    @Test
+    fun late_completion_does_not_inflate_recorded_training_duration() = runTest {
+        val clock = FakeClock()
+        val e = engine(clock)
+        e.startSession()
+        clock.now = 900_000L
+
+        val finished = e.start().last()
+
+        assertEquals(WorkoutPhase.FINISHED, finished.phase)
+        assertEquals(785, finished.totalElapsed)
+    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reset_and_restart_terminate_the_old_paused_collector_even_if_new_flow_collects_first() = runTest {
+        val e = engine()
+        val old = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { e.start().collect { } }
+        e.pause()
+        runCurrent()
+        e.reset()
+        e.startSession()
+        val new = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { e.start().collect { } }
+        runCurrent()
+        assertTrue(old.isCompleted)
+        assertTrue(new.isActive)
+    }
+
+    @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    @Test
+    fun paused_flow_has_no_periodic_timeouts_and_resumes_immediately() = runTest {
+        val delegate = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        var timeouts = 0
+        val dispatcher = object : kotlinx.coroutines.CoroutineDispatcher(), kotlinx.coroutines.Delay {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) =
+                delegate.dispatch(context, block)
+            override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: kotlinx.coroutines.CancellableContinuation<Unit>) =
+                (delegate as kotlinx.coroutines.Delay).scheduleResumeAfterDelay(timeMillis, continuation)
+            override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: kotlin.coroutines.CoroutineContext): kotlinx.coroutines.DisposableHandle {
+                timeouts++
+                return (delegate as kotlinx.coroutines.Delay).invokeOnTimeout(timeMillis, block, context)
+            }
+        }
+        val e = engine()
+        val states = mutableListOf<WorkoutState>()
+        val job = backgroundScope.launch(dispatcher) { e.start().collect { states += it } }
+        runCurrent()
+        e.pause()
+        runCurrent()
+        val initialTimeouts = timeouts
+        testScheduler.advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(initialTimeouts, timeouts)
+        e.resume()
+        runCurrent()
+        assertFalse(states.last().isPaused)
         job.cancel()
     }
 }

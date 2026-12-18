@@ -47,8 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.incitus.ui.theme.LocalIncitusPalette
-import com.incitus.ui.theme.LocalIsDarkTheme
+import com.incitus.ui.components.IncitusMark
 import kotlinx.coroutines.launch
 
 private data class OnboardingPage(
@@ -68,7 +67,7 @@ private val pages = listOf(
     OnboardingPage(
         icon = Icons.AutoMirrored.Filled.List,
         title = "训练节奏",
-        body = "每个动作 30 秒,节奏由单调时钟内核驱动,785 秒的误差小于 1 秒。",
+        body = "每个动作 30 秒,跟随倒计时与语音提示,专注完成每一次发力。",
         bullets = listOf("5 秒准备 → 30 秒训练", "动作间休息 15 秒,Block 间休息 30 秒", "倒数 3 秒有语音提醒")
     ),
     OnboardingPage(
@@ -96,10 +95,9 @@ private val pages = listOf(
  */
 @Composable
 fun OnboardingScreen(onFinish: () -> Unit) {
-    val palette = LocalIncitusPalette.current
-    val isDark = LocalIsDarkTheme.current
-    val accent = palette.work(isDark)
-    val contentColor = com.incitus.ui.theme.contentOn(accent)
+    val colors = MaterialTheme.colorScheme
+    val accent = colors.primary
+    val contentColor = colors.onBackground
 
     val pagerState = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
@@ -111,7 +109,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
         }
     }
 
-    Surface(color = accent, modifier = Modifier.fillMaxSize()) {
+    Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -121,15 +119,18 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IncitusMark(Modifier.size(34.dp), boltColor = com.incitus.ui.theme.LocalIncitusPalette.current.workColorDark)
+                Spacer(Modifier.width(6.dp))
+                Text("INCITUS", color = contentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = onFinish,
                     modifier = Modifier.semantics { contentDescription = "跳过引导" }
                 ) {
-                    Text("跳过", color = contentColor.copy(alpha = 0.8f), fontSize = 13.sp)
+                    Text("跳过", color = colors.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
 
@@ -153,13 +154,13 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .size(96.dp)
-                            .background(contentColor.copy(alpha = 0.16f), CircleShape),
+                            .background(colors.primaryContainer, RoundedCornerShape(28.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = item.icon,
                             contentDescription = null,
-                            tint = contentColor,
+                            tint = colors.onPrimaryContainer,
                             modifier = Modifier.size(42.dp)
                         )
                     }
@@ -180,7 +181,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                         text = item.body,
                         fontSize = 14.sp,
                         lineHeight = 23.sp,
-                        color = contentColor.copy(alpha = 0.82f),
+                        color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
 
@@ -196,13 +197,13 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
-                                    .background(contentColor.copy(alpha = 0.22f), CircleShape),
+                                    .background(colors.primaryContainer, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = contentColor,
+                                    tint = colors.onPrimaryContainer,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -210,7 +211,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                             Text(
                                 text = bullet,
                                 fontSize = 13.sp,
-                                color = contentColor.copy(alpha = 0.88f)
+                                color = contentColor
                             )
                         }
                     }
@@ -232,7 +233,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                             .height(7.dp)
                             .width(if (active) 22.dp else 7.dp)
                             .background(
-                                color = contentColor.copy(alpha = if (active) 0.95f else 0.35f),
+                                color = if (active) accent else colors.outlineVariant,
                                 shape = CircleShape
                             )
                     )
@@ -248,8 +249,8 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                     }
                 },
                 shape = RoundedCornerShape(20.dp),
-                color = contentColor,
-                contentColor = com.incitus.ui.theme.contentOn(contentColor),
+                color = accent,
+                contentColor = colors.onPrimary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 28.dp)

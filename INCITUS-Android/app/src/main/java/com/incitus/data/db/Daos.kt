@@ -9,10 +9,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * 训练历史读写。
  *
- * 只保留生产实际使用的两个方法:历史页订阅全量列表后在内存里按月份分组 / 计算连续天数,
- * 不需要按日期查询、计数或单条删除(当前没有删除历史记录的入口)。
- * 早期为"将来可能用到"预留的 `observeByDate` / `getByDate` / `observeTrainedDates` /
- * `latest` / `observeCount` / `clear` / `deleteById` 均无调用方,已移除。
+ * 历史页订阅全量列表后在内存里按月份分组 / 计算连续天数。删除与撤销删除共用
+ * `id` 主键:删除按 id 移除,撤销时用原 id 重新插入。
  */
 @Dao
 interface WorkoutHistoryDao {
@@ -20,8 +18,14 @@ interface WorkoutHistoryDao {
     @Query("SELECT * FROM workout_history ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<WorkoutHistoryEntity>>
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: WorkoutHistoryEntity): Long
+
+    @Query("DELETE FROM workout_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("UPDATE workout_history SET noteText = :note WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String?)
 }
 
 @Dao
@@ -36,11 +40,15 @@ interface WorkoutPlanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: WorkoutPlanEntity): Long
 
-    @Query("UPDATE workout_plan SET planName = :name, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun rename(id: Long, name: String, updatedAt: Long)
-
-    @Query("UPDATE workout_plan SET exerciseIds = :ids, totalSec = :totalSec, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateExercises(id: Long, ids: String, totalSec: Int, updatedAt: Long)
+    @Query("UPDATE workout_plan SET planName = :name, exerciseIds = :ids, totalSec = :totalSec, updatedAt = :updatedAt, timingOverrides = :timingOverrides WHERE id = :id")
+    suspend fun updatePlan(
+        id: Long,
+        name: String,
+        ids: String,
+        totalSec: Int,
+        updatedAt: Long,
+        timingOverrides: String
+    )
 
     @Query("DELETE FROM workout_plan WHERE id = :id")
     suspend fun deleteById(id: Long)

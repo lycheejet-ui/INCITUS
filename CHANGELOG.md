@@ -1,5 +1,52 @@
 # Changelog
 
+
+## [3.1.3] - 2026-12-15
+
+### 视觉与交互
+
+- 重构训练首页：暖纸白背景、炭黑总览卡、大号时长、首个动作预览和固定可达的开始按钮。
+- 引导、历史、计划和设置统一排版层级、留白、圆角与细边框，保留五套配色、深浅模式和动态取色。
+- 修复主按钮图标对比度，主题强调色采用独立深色墨色；新增主题角色文字对比度测试。
+- 首页时长按实际字体测量适配可用宽度；指标可换行，空计划禁止启动，配色支持横向滚动与单选语义。
+- 增加小屏两倍字号、空计划、计划选择与配色选择的设备回归用例。
+- 修复分享图片圆角外露白：卡片经 `RoundedCornerShape` 裁剪后四角为透明像素，PNG 如实保留，但聊天软件与部分相册查看器会把透明填成白底。导出时统一压到不透明黑色底板（`ShareCardRenderer.flattenOntoOpaqueBlack`），保存到相册与分享两条路径均生效；预览界面不变。
+- 接入 17 个动作演示视频（`assets/videos/exercise_<audioPrefix>.mp4`，720×720 / H.264 / 24 fps / 无音轨 / 5–6s 循环），复用现有 Media3 ExoPlayer 以 `REPEAT_MODE_ONE`、静音、FIT 播放；切换动作只替换媒体源，首帧渲染前与解码失败/文件缺失时回退现有 `name_<audioPrefix>.webp`，视频不参与计时、暂停或后台时暂停并在销毁时释放。
+
+### 历史记录与计划增强（Issue #5）
+
+- 历史页与历史详情页支持单条记录删除：先弹确认框，删除后底部提示条可「撤销」按原 id 恢复；列表、日历、连续打卡与统计随 Room Flow 自动刷新。
+- 历史页与详情页支持编辑训练备注（最多 80 字，空白保存即清除），列表行与详情行展示备注摘要。
+- 计划编辑器支持为单个动作设置动作时长（5–600s）与可选休息时长（0–300s，留空沿用默认 15s/30s 规则）；新计划列 `workout_plan.timingOverrides` 以 `id:work[:rest]` 轻量编码持久化，未知 id 的覆盖自动忽略。
+- `AppDatabase` 升级到 v2：新增 `MIGRATION_1_2` 仅追加带默认值的 `timingOverrides` 列，v1 的历史记录与计划行完整保留；`Exercise` 增加可选 `restSec`，`WorkoutTiming` 与 `WorkoutEngine` 对默认 785s 计划保持完全兼容。
+
+### 发布与工程流水线
+
+- 新增 `.github/workflows/release.yml`：推送 `v*` tag 时从 GitHub Encrypted Secrets 解码签名 keystore、运行单测、构建签名 `assembleRelease` / `bundleRelease`、`apksigner verify` 校验签名并创建附带 APK/AAB 的 draft GitHub Release；`workflow_dispatch` 可只构建校验产物。
+- 已配置仓库 Secrets：`SIGNING_KEYSTORE_BASE64`、`SIGNING_KEY_ALIAS`、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_PASSWORD`；密钥材料仍仅存本地且被 `.gitignore` 排除，Git 历史零密钥。
+- 新增真机回归检查清单 [docs/PHYSICAL_DEVICE_QA.md](docs/PHYSICAL_DEVICE_QA.md)（Issue #1），覆盖音频/蓝牙、震动、OEM 前台服务、分享导出与视频播放。
+- 修复 CI 仪器化测试：模拟器 profile 由 360dp 宽的 Galaxy Nexus 调整为 `pixel_6`，避免横屏回归用例在窄屏上被压缩成方形而误走竖屏布局。
+
+### 验证
+
+- `testDebugUnitTest`：116/116；`connectedDebugAndroidTest`：34/34。
+- 分享导出新增两条像素级用例：`ShareCardStorageTest` 验证合成逻辑，`ShareCardExportTest` 用真实 `graphicsLayer.record` + `clip(RoundedCornerShape)` 抓帧验证「四角透明 → 导出后不透明黑」，同时确认卡片本体颜色未被底板覆盖。
+- Issue #5 新增 `ExerciseTimingTest`（编解码、夹取、自定义动作/休息时长、785s 兼容）、`PlanRepositoryTest` 覆盖用例、Room v1→v2 迁移保行测试、历史删除/恢复/备注往返测试，以及删除确认/撤销、备注编辑、自定义时长保存三条 Compose UI 用例。
+- `ExerciseVideoAssetsTest` 校验 17 个 MP4 随 APK 打包且非空；模拟器逐动作运行 17 个动作无 ExoPlayer/MediaCodec 错误，连续两帧卡片区域像素变化确认视频在播放；移出视频资源构建基线包后卡片区域帧差为 0，确认静态图兜底生效且计时不中断。
+- 视频体积实测（R8 Release）：APK 3,672,023 → 6,404,121 字节（+2,732,098，约 +2.61 MiB）；AAB 6,926,189 → 9,634,294 字节（+2,708,105）。
+- `lintDebug`：0 error / 17 warning（16 条依赖升级提示、1 条目标 API 提示）。
+- Debug 与 R8 Release 均构建成功；Release APK v2 签名验证通过，版本 3.1.3 / code 313。
+- 已安装 Release 检查主要页面、深浅模式、开始、暂停和取消训练；真机音频、震动和 OEM 后台策略尚未验证。
+
+### 工程质量改进
+
+- 修复计时流 reset/重开、输入列表别名、结束时长封顶、静音停止双轨与完成写入取消竞态。
+- 计划改名、动作、总时长和时间戳收敛为单条原子 SQL；保留数据库 v1。
+- 处理缓存与相册写入/发布失败清理、并发唯一文件名和最多 5 张缓存。
+- 修复窄横屏取消按钮裁剪，保留现有动作入口并验证点击行为。
+- 总时长计算移除调度对象分配，增加独立 JVM 基准、同进程参考实现及 JFR 分析。
+- 工程审查阶段验证覆盖 99 个 JVM 与 21 个仪器化测试；该阶段证据、测量边界和剩余风险见 [工程审查报告](docs/ENGINEERING_REVIEW_2026-12-15.md)。
+
 ## [3.1.2] - 2026-12-13
 
 ### Fixed — 相位渐变对比度（`IncitusPalette` / `WorkoutScreen`）

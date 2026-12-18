@@ -4,11 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,6 +50,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +59,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +73,9 @@ import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
 import com.incitus.domain.WorkoutTiming
 import com.incitus.ui.components.ExerciseImage
+import com.incitus.ui.components.ExerciseVideo
 import com.incitus.ui.components.Haptics
+import com.incitus.ui.components.IncitusMark
 import com.incitus.ui.components.PauseGlyph
 import com.incitus.ui.theme.CountdownTextStyle
 import com.incitus.ui.theme.IncitusPalette
@@ -76,9 +86,7 @@ import com.incitus.ui.theme.phaseGradientStops
 import com.incitus.ui.theme.softContentOn
 import com.incitus.ui.theme.tintAwayFrom
 
-/**
- * 训练主屏(§10.3)。全屏、无 TopAppBar,相位色铺满背景。
- */
+/** Calm session overview; an active workout keeps its full-screen phase colors. */
 @Composable
 fun WorkoutScreen(
     state: WorkoutState,
@@ -108,7 +116,7 @@ fun WorkoutScreen(
     )
     // 渐变停靠点与前景色必须一起推导:前景要在**最差的那个停靠点**上仍然可读,
     // 否则文字落在渐变暗端时会跌破 WCAG AA(实测最低仅 2.07:1)。
-    val gradientStops = remember(bg) { phaseGradientStops(bg, isDark) }
+    val gradientStops = remember(bg, isDark) { phaseGradientStops(bg, isDark) }
     val contentColor = remember(gradientStops) { contentOnGradient(gradientStops) }
     val backgroundBrush = remember(gradientStops) {
         Brush.verticalGradient(colors = gradientStops)
@@ -125,237 +133,254 @@ fun WorkoutScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(backgroundBrush)) {
+    Box(modifier = modifier.fillMaxSize()) {
         if (state.phase == WorkoutPhase.IDLE) {
             IdleContent(
                 plan = plan,
                 planName = planName,
-                contentColor = contentColor,
-                gradientStops = gradientStops,
                 onStart = onStart
             )
         } else {
-            ActiveContent(
-                state = state,
-                plan = plan,
-                contentColor = contentColor,
-                gradientStops = gradientStops,
-                onPause = onPause,
-                onResume = onResume,
-                onSkip = onSkip,
-                onStop = onStop,
-                onShare = onShare
-            )
+            Box(Modifier.fillMaxSize().background(backgroundBrush)) {
+                ActiveContent(
+                    state = state,
+                    plan = plan,
+                    contentColor = contentColor,
+                    gradientStops = gradientStops,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onSkip = onSkip,
+                    onStop = onStop,
+                    onShare = onShare
+                )
+            }
         }
     }
 }
 
 // ------------------------------------------------------------------ 空闲态
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IdleContent(
     plan: List<Exercise>,
     planName: String,
-    contentColor: Color,
-    gradientStops: List<Color>,
     onStart: () -> Unit
 ) {
-    // 先 remember 调度表,总时长直接从已建好的表末段取。
-    // 之前 totalSec 走 WorkoutTiming.totalDurationSec(plan),内部又 buildSchedule 一次,
-    // 相当于每次重组把 785s 时间轴构建两遍。
-    val schedule = remember(plan) { WorkoutTiming.buildSchedule(plan) }
-    val totalSec = schedule.lastOrNull()?.endSec ?: 0
-    val shortRests = schedule.count { it.phase == WorkoutPhase.REST && !it.isBlockRest }
-    val blockRests = schedule.count { it.isBlockRest }
-    val blockCount = remember(plan) { plan.map { it.blockNo }.distinct().size }
-
-    // 次要文字统一走 softContentOn:显式混色并夹取安全幅度,
-    // 避免 copy(alpha=…) 合成后对比度跌破 AA。
-    val mutedColor = remember(contentColor, gradientStops) {
-        softContentOn(contentColor, gradientStops, preferBlend = 0.38f)
+    val colors = MaterialTheme.colorScheme
+    val schedule = remember(plan) {
+        if (plan.isEmpty()) emptyList() else WorkoutTiming.buildSchedule(plan)
     }
-
-    // 结构摘要全部从实际调度表推导,避免自定义时长上线后文案与真实时间轴不一致
+    val totalSec = schedule.lastOrNull()?.endSec ?: 0
+    val blockCount = remember(plan) { plan.map { it.blockNo }.distinct().size }
     val preStartSec = remember(schedule) {
         schedule.firstOrNull { it.phase == WorkoutPhase.PRE_START }?.durationSec ?: 0
     }
-    val exerciseSecs = remember(schedule) {
-        schedule.filter { it.phase == WorkoutPhase.EXERCISE }.map { it.durationSec }.distinct()
+    val structureLabel = remember(schedule, preStartSec) {
+        val exerciseSecs = schedule.filter { it.phase == WorkoutPhase.EXERCISE }
+            .map { it.durationSec }.distinct()
+        val work = if (exerciseSecs.size == 1) "${exerciseSecs.first()} 秒训练" else "按计划训练"
+        val shortRests = schedule.filter { it.phase == WorkoutPhase.REST && !it.isBlockRest }
+        val blockRests = schedule.filter { it.isBlockRest }
+        buildList {
+            add("${preStartSec} 秒准备")
+            add(work)
+            if (shortRests.isNotEmpty()) add("${shortRests.size} 次 ${shortRests.first().durationSec} 秒间歇")
+            if (blockRests.isNotEmpty()) add("${blockRests.size} 次 ${blockRests.first().durationSec} 秒组间休息")
+        }.joinToString(" · ")
     }
-    val exerciseLabel = if (exerciseSecs.size == 1) {
-        "${plan.size} × ${exerciseSecs.first()}s 训练"
-    } else {
-        "${plan.size} 个动作"
-    }
-    val shortRestSec = remember(schedule) {
-        schedule.firstOrNull { it.phase == WorkoutPhase.REST && !it.isBlockRest }?.durationSec ?: 0
-    }
-    val blockRestSec = remember(schedule) {
-        schedule.firstOrNull { it.isBlockRest }?.durationSec ?: 0
+    val heroBackground = if (com.incitus.ui.theme.LocalIsDarkTheme.current) {
+        colors.surfaceContainerHigh
+    } else colors.onBackground
+    val heroForeground = contentOn(heroBackground)
+    val heroMuted = remember(heroBackground) {
+        softContentOn(heroForeground, listOf(heroBackground), preferBlend = 0.32f)
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .padding(horizontal = 24.dp)
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(Modifier.height(28.dp))
-
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IncitusMark(Modifier.size(34.dp), boltColor = com.incitus.ui.theme.LocalIncitusPalette.current.workColorDark)
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "INCITUS",
-                    color = mutedColor,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 6.sp
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "高强度间歇\n杠铃片训练",
-                    color = contentColor,
-                    fontSize = 34.sp,
-                    lineHeight = 44.sp,
+                    "INCITUS",
+                    color = colors.onBackground,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center
+                    letterSpacing = 3.sp,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "零干扰 · 全沉浸 · 打开即练",
-                    color = mutedColor,
-                    fontSize = 14.sp
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                Box(
-                    modifier = Modifier
-                        .background(
-                            tintAwayFrom(gradientStops.last(), contentColor, 0.12f),
-                            RoundedCornerShape(50)
+                Spacer(Modifier.width(8.dp))
+                Text("离线 · 无广告", color = colors.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(0.7f))
+            }
+            Spacer(Modifier.height(26.dp))
+            Text(
+                "专注当下，\n即刻开练。",
+                color = colors.onBackground,
+                fontSize = 34.sp,
+                lineHeight = 45.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "高强度间歇 · 杠铃片训练",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Spacer(Modifier.height(24.dp))
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = heroBackground,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box {
+                    Canvas(Modifier.matchParentSize()) {
+                        val center = Offset(size.width * 1.03f, size.height * 0.16f)
+                        listOf(0.32f, 0.52f, 0.72f).forEach { scale ->
+                            drawCircle(
+                                color = heroForeground.copy(alpha = 0.07f),
+                                radius = size.width * scale,
+                                center = center,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                    }
+                    Column(Modifier.padding(24.dp)) {
+                        Text(
+                            "本次训练 · $planName",
+                            color = heroMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
                         )
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = "当前计划 · $planName",
-                        color = contentColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                        Spacer(Modifier.height(8.dp))
+                        SessionDuration(WorkoutTiming.formatDuration(totalSec), heroForeground)
+                        Spacer(Modifier.height(16.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SessionMetric("${plan.size}", "个动作", heroForeground, heroMuted)
+                            SessionMetric("$blockCount", "组训练", heroForeground, heroMuted)
+                        }
+                    }
                 }
-
-                Spacer(Modifier.height(20.dp))
-
+            }
+            plan.firstOrNull()?.let { first ->
+                Spacer(Modifier.height(16.dp))
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = tintAwayFrom(gradientStops.last(), contentColor, 0.10f),
+                    shape = RoundedCornerShape(24.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 22.dp, horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatCell("总时长", WorkoutTiming.formatDuration(totalSec), contentColor, mutedColor)
-                        StatDivider(contentColor, mutedColor)
-                        StatCell("动作数", "${plan.size}", contentColor, mutedColor)
-                        StatDivider(contentColor, mutedColor)
-                        StatCell("Block", "$blockCount", contentColor, mutedColor)
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tintAwayFrom(gradientStops.last(), contentColor, 0.08f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text(
-                            text = "本轮结构",
-                            color = mutedColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "${preStartSec}s 准备 · $exerciseLabel · ${shortRests} 次 ${shortRestSec}s 间歇 · " +
-                                "${blockRests} 次 ${blockRestSec}s Block 休息",
-                            color = contentColor,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "换边动作会在第 15 秒闪烁并震动提醒",
-                            color = mutedColor,
-                            fontSize = 12.sp
-                        )
+                        Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
+                            ExerciseImage(first, Modifier.size(70.dp).padding(4.dp))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("首个动作", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                first.chineseName,
+                                color = colors.onSurface,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            Text("训练节奏", color = colors.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(structureLabel, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "换边动作第 15 秒，以闪烁和震动提醒。",
+                color = colors.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        PrimaryAction(
+            label = "开始训练",
+            contentColor = colors.primary,
+            enabled = plan.isNotEmpty(),
+            onClick = onStart
+        )
+        Spacer(Modifier.height(18.dp))
+    }
+}
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(Modifier.height(24.dp))
-
-                PrimaryAction(
-                    label = "开始训练",
-                    contentColor = contentColor,
-                    onClick = onStart,
-                    leading = {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                )
-
-                Spacer(Modifier.height(28.dp))
+/** Keep the complete duration readable on narrow screens and at large system font scales. */
+@Composable
+private fun SessionDuration(text: String, color: Color) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = TextStyle(
+        fontSize = 58.sp,
+        lineHeight = 66.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = (-2.5).sp,
+        fontFeatureSettings = "tnum"
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = with(density) { maxWidth.toPx() }
+        val fittedStyle = remember(text, width, density, measurer) {
+            fun atSize(sp: Float) = style.copy(
+                fontSize = sp.sp,
+                lineHeight = (sp * 1.2f).sp,
+                letterSpacing = (-2.5f * sp / 58f).sp
+            )
+            // Android can scale sp nonlinearly; a proportional estimate is not sufficient.
+            val preferred = atSize(58f)
+            if (measurer.measure(text, preferred, softWrap = false).size.width <= width - 1f) {
+                preferred
+            } else {
+                var low = 1f
+                var high = 58f
+                repeat(12) {
+                    val mid = (low + high) / 2f
+                    val measuredWidth = measurer.measure(text, atSize(mid), softWrap = false).size.width
+                    if (measuredWidth <= width - 1f) low = mid else high = mid
+                }
+                atSize(low)
             }
         }
-    }
-}
-
-@Composable
-private fun StatCell(title: String, value: String, contentColor: Color, mutedColor: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = value,
-            color = contentColor,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = title,
-            color = mutedColor,
-            fontSize = 11.sp
+            text = text,
+            color = color,
+            style = fittedStyle,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
 @Composable
-private fun StatDivider(contentColor: Color, mutedColor: Color) {
-    Box(
-        Modifier
-            .height(28.dp)
-            .width(1.dp)
-            .background(blend(contentColor, mutedColor, 0.55f))
-    )
+private fun SessionMetric(value: String, label: String, foreground: Color, muted: Color) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(value, color = foreground, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 3.dp))
+    }
 }
 
 // ------------------------------------------------------------------ 训练态
@@ -607,11 +632,13 @@ private fun ExerciseCard(body: WorkoutBody, modifier: Modifier = Modifier) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = Color.White,
-            shadowElevation = 10.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxSize()
         ) {
-            ExerciseImage(
+            ExerciseVideo(
                 exercise = body.displayExercise,
+                phase = body.state.phase,
+                isPaused = body.state.isPaused,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(10.dp),
@@ -734,41 +761,56 @@ private fun WorkoutControls(body: WorkoutBody, actions: WorkoutActions) {
         )
         return
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SecondaryAction(
-            label = "跳过",
-            contentColor = body.contentColor,
-            background = body.bottomBackground,
-            onClick = actions.onSkip
-        )
-        Spacer(Modifier.width(26.dp))
-        CircleAction(
-            onClick = { if (body.state.isPaused) actions.onResume() else actions.onPause() },
-            container = body.contentColor,
-            content = contentColorFor(bg = body.contentColor),
-            description = if (body.state.isPaused) "继续训练" else "暂停训练"
-        ) {
-            if (body.state.isPaused) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(34.dp)
-                )
-            } else {
-                PauseGlyph(color = contentColorFor(bg = body.contentColor), size = 30.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = if (maxWidth >= 286.dp) 26.dp else 8.dp
+        val actionSize = ((maxWidth - gap * 2) / 3).coerceIn(48.dp, 78.dp)
+        val controls: @Composable () -> Unit = {
+            SecondaryAction(
+                label = "跳过",
+                contentColor = body.contentColor,
+                background = body.bottomBackground,
+                onClick = actions.onSkip,
+                width = actionSize
+            )
+            CircleAction(
+                onClick = { if (body.state.isPaused) actions.onResume() else actions.onPause() },
+                container = body.contentColor,
+                content = contentColorFor(bg = body.contentColor),
+                description = if (body.state.isPaused) "继续训练" else "暂停训练",
+                diameter = actionSize
+            ) {
+                if (body.state.isPaused) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp)
+                    )
+                } else {
+                    PauseGlyph(color = contentColorFor(bg = body.contentColor), size = 30.dp)
+                }
             }
+            SecondaryAction(
+                label = "取消",
+                contentColor = body.contentColor,
+                background = body.bottomBackground,
+                onClick = actions.onRequestStop,
+                width = actionSize
+            )
         }
-        Spacer(Modifier.width(26.dp))
-        SecondaryAction(
-            label = "取消",
-            contentColor = body.contentColor,
-            background = body.bottomBackground,
-            onClick = actions.onRequestStop
-        )
+
+        if (maxWidth < 160.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { controls() }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) { controls() }
+        }
     }
 }
 
@@ -866,6 +908,7 @@ private fun CircleAction(
     container: Color,
     content: Color,
     description: String,
+    diameter: Dp = 78.dp,
     contentBlock: @Composable () -> Unit
 ) {
     Surface(
@@ -875,7 +918,7 @@ private fun CircleAction(
         contentColor = content,
         shadowElevation = 6.dp,
         modifier = Modifier
-            .size(78.dp)
+            .size(diameter)
             .semantics { contentDescription = description }
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -890,7 +933,8 @@ private fun SecondaryAction(
     contentColor: Color,
     background: Color,
     onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    width: Dp = 78.dp
 ) {
     Surface(
         onClick = onClick,
@@ -900,7 +944,7 @@ private fun SecondaryAction(
         contentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.55f),
         modifier = Modifier
             .height(46.dp)
-            .width(78.dp)
+            .width(width)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -913,25 +957,26 @@ private fun PrimaryAction(
     label: String,
     contentColor: Color,
     onClick: () -> Unit,
-    leading: @Composable () -> Unit
+    enabled: Boolean = true
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(20.dp),
         color = contentColor,
         contentColor = contentColorFor(bg = contentColor),
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .heightIn(min = 60.dp)
             .semantics { contentDescription = label }
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 17.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            leading()
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 text = label,

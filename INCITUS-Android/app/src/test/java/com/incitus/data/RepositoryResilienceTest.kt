@@ -28,12 +28,29 @@ class RepositoryResilienceTest {
 
     private class FakeHistoryDao : WorkoutHistoryDao {
         val inserted = mutableListOf<WorkoutHistoryEntity>()
+        var deletedId: Long? = null
+        var updatedNote: Pair<Long, String?>? = null
+
         override fun observeAll(): Flow<List<WorkoutHistoryEntity>> = flowOf(inserted.toList())
 
         override suspend fun insert(entity: WorkoutHistoryEntity): Long {
+            if (entity.id != 0L) {
+                inserted.removeAll { it.id == entity.id }
+                inserted += entity
+                return entity.id
+            }
             val id = inserted.size + 1L
             inserted += entity.copy(id = id)
             return id
+        }
+
+        override suspend fun deleteById(id: Long) {
+            deletedId = id
+            inserted.removeAll { it.id == id }
+        }
+
+        override suspend fun updateNote(id: Long, note: String?) {
+            updatedNote = id to note
         }
     }
 
@@ -100,5 +117,27 @@ class RepositoryResilienceTest {
         val repo = SettingsRepository(fakeStore)
         val caught = runCatching { repo.settings.toList() }.exceptionOrNull()
         assertTrue(caught is IllegalStateException)
+    }
+
+    @Test
+    fun workout_repository_deletes_restores_and_updates_notes() = runTest {
+        val dao = FakeHistoryDao()
+        val repo = WorkoutRepositoryImpl(dao, ZoneId.of("UTC"))
+        val id = repo.recordCompletion(
+            startedAt = 1_792_650_000_000L,
+            duration = 785,
+            completedAll = true
+        )
+        val original = dao.inserted.single()
+
+        repo.updateNote(id, "晚间训练")
+        assertEquals(id to "晚间训练", dao.updatedNote)
+
+        repo.deleteRecord(id)
+        assertEquals(id, dao.deletedId)
+        assertTrue(dao.inserted.isEmpty())
+
+        repo.restoreRecord(original.copy(noteText = "晚间训练"))
+        assertEquals(listOf(original.copy(noteText = "晚间训练")), dao.inserted)
     }
 }

@@ -24,10 +24,17 @@ data class Exercise(
     val category: String = "徒手",
     val difficulty: Int = 1,
     val equipment: String = "徒手(0kg)",
-    val tipText: String = ""
+    val tipText: String = "",
+    /**
+     * 该动作之后的休息秒数覆盖。`null` 表示沿用 [WorkoutTiming] 默认规则
+     * (同 Block 15s、跨 Block 30s、末尾两个动作背靠背),0 表示不休息。
+     */
+    val restSec: Int? = null
 ) {
     /** 与 §8.3 命名契约一致:`name_<prefix>` */
     val imageFile: String get() = "name_$audioPrefix"
+    /** 离线动作演示视频资源路径:`assets/videos/exercise_<prefix>.mp4`。 */
+    val videoAssetPath: String get() = "videos/exercise_$audioPrefix.mp4"
     val nameAudio: String get() = "name_$audioPrefix"
     val tipAudio: String get() = "tip_$audioPrefix"
 }

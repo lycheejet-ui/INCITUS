@@ -107,7 +107,11 @@ fun ShareCardScreen(
         if (saveSignal == 0) return@LaunchedEffect
         isSaving = true
         try {
-            val bitmap = runCatching { graphicsLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
+            val bitmap = runCatching {
+                ShareCardRenderer.flattenOntoOpaqueBlack(
+                    graphicsLayer.toImageBitmap().asAndroidBitmap()
+                )
+            }.getOrNull()
             val saved = bitmap != null && ShareCardRenderer.saveToGallery(context, bitmap)
             Toast.makeText(
                 context,
@@ -244,7 +248,9 @@ fun ShareCardScreen(
                                 scope.launch {
                                     try {
                                         runCatching {
-                                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                                            val bitmap = ShareCardRenderer.flattenOntoOpaqueBlack(
+                                                graphicsLayer.toImageBitmap().asAndroidBitmap()
+                                            )
                                             val uri = ShareCardRenderer.saveToCache(context, bitmap)
                                             context.startActivity(ShareCardRenderer.buildShareIntent(context, uri))
                                         }.onFailure {

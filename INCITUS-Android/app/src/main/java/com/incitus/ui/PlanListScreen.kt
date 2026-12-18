@@ -1,7 +1,7 @@
 package com.incitus.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,8 +53,8 @@ import com.incitus.data.db.WorkoutPlanEntity
 import com.incitus.data.repo.IdListCodec
 import com.incitus.domain.Workout
 import com.incitus.domain.WorkoutTiming
-import com.incitus.ui.theme.LocalIncitusPalette
-import com.incitus.ui.theme.LocalIsDarkTheme
+import com.incitus.ui.components.PageHeader
+import com.incitus.ui.theme.contentOn
 
 /**
  * 训练计划列表(v3.0 F14)。
@@ -67,16 +69,12 @@ fun PlanListScreen(
     onDeletePlan: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalIncitusPalette.current
-    val isDark = LocalIsDarkTheme.current
-    val accent = palette.work(isDark)
+    val accent = MaterialTheme.colorScheme.primary
 
     var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     val pendingDelete = pendingDeleteId?.let { id -> plans.firstOrNull { it.id == id } }
 
-    // 内置计划的 785s 调度表是编译期常量,但 totalDurationSec() 每次都要分配
-    // ArrayList + 30 余个 TimelineSegment;下方 Column 处于 verticalScroll 中,
-    // 滚动时每帧重组都会重跑一遍。提到 remember 之后整页只在首次组合时构建一次。
+    // The built-in plan is immutable; format its summary once per composition.
     val defaultSubtitle = remember {
         "${Workout.DEFAULT_EXERCISES.size} 个动作 · " +
             WorkoutTiming.formatDuration(WorkoutTiming.totalDurationSec(Workout.DEFAULT_EXERCISES))
@@ -98,23 +96,15 @@ fun PlanListScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 24.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "训练计划",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+            PageHeader(
+                eyebrow = "YOUR ROUTINE",
+                title = "训练计划",
+                subtitle = "训练主屏使用当前选中的计划",
+                modifier = Modifier.padding(top = 24.dp)
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "训练主屏使用当前选中的计划",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(24.dp))
 
             PlanCard(
                 title = "内置默认计划",
@@ -126,7 +116,7 @@ fun PlanListScreen(
                 onDelete = null
             )
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             // 下标与 plans 一一对应:planSubtitles 由同一个 plans 实例在 remember 内构建。
             plans.forEachIndexed { index, plan ->
@@ -139,29 +129,30 @@ fun PlanListScreen(
                     onEdit = { onEditPlan(plan.id) },
                     onDelete = { pendingDeleteId = plan.id }
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
             if (plans.isEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        Modifier.padding(24.dp)
                     ) {
                         Text(
                             text = "还没有自定义计划",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "点右下角新建,可自由增删动作与排序",
                             fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -172,18 +163,22 @@ fun PlanListScreen(
 
         Surface(
             onClick = onCreatePlan,
-            shape = CircleShape,
+            shape = RoundedCornerShape(24.dp),
             color = accent,
-            contentColor = androidx.compose.ui.graphics.Color.White,
-            shadowElevation = 8.dp,
+            contentColor = contentOn(accent),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 22.dp, bottom = 26.dp)
-                .size(58.dp)
+                .padding(end = 24.dp, bottom = 24.dp)
+                .heightIn(min = 56.dp)
                 .semantics { contentDescription = "新建训练计划" }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(26.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(22.dp))
+                Text("新建计划", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -220,25 +215,26 @@ private fun PlanCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) accent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
-        tonalElevation = if (selected) 0.dp else 1.dp,
-        border = if (selected) {
-            androidx.compose.foundation.BorderStroke(1.5.dp, accent.copy(alpha = 0.55f))
-        } else null,
+        shape = RoundedCornerShape(24.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            1.dp,
+            if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
                 contentDescription = "$title,$subtitle${if (selected) ",当前使用" else ""}"
+                this.selected = selected
             }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(
                         if (selected) accent else MaterialTheme.colorScheme.surfaceVariant
@@ -249,7 +245,7 @@ private fun PlanCard(
                     Icon(
                         imageVector = Icons.Filled.Check,
                         contentDescription = null,
-                        tint = androidx.compose.ui.graphics.Color.White,
+                        tint = contentOn(accent),
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
@@ -267,13 +263,13 @@ private fun PlanCard(
                     text = title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (onEdit != null && onDelete != null) {

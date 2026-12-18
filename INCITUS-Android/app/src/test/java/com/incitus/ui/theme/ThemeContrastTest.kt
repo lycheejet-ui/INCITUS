@@ -15,6 +15,33 @@ import org.junit.Test
  */
 class ThemeContrastTest {
 
+    @Test
+    fun app_text_and_action_colors_remain_readable_in_every_theme() {
+        IncitusPalettes.all.forEach { palette ->
+            listOf(false, true).forEach { dark ->
+                val scheme = incitusColorScheme(dark, palette)
+                val pairs = listOf(
+                    scheme.onBackground to scheme.background,
+                    scheme.onSurface to scheme.surface,
+                    scheme.onSurfaceVariant to scheme.surface,
+                    scheme.primary to scheme.surface,
+                    scheme.secondary to scheme.surface,
+                    scheme.onPrimary to scheme.primary,
+                    scheme.onSecondary to scheme.secondary,
+                    scheme.onPrimaryContainer to scheme.primaryContainer,
+                    scheme.onSecondaryContainer to scheme.secondaryContainer
+                )
+                pairs.forEachIndexed { index, (foreground, background) ->
+                    val value = contrastRatio(foreground.luminance(), background.luminance())
+                    assertTrue(
+                        palette.key + " dark=" + dark + " pair=" + index + " ratio=" + value,
+                        value >= MIN_CONTRAST_RATIO
+                    )
+                }
+            }
+        }
+    }
+
     private fun ratio(background: Color): Float =
         contrastRatio(background.luminance(), contentOn(background).luminance())
 

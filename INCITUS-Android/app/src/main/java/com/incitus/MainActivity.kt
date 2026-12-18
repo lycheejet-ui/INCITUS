@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -225,7 +226,10 @@ private fun IncitusRoot(
 
                     1 -> HistoryScreen(
                         history = history,
-                        onOpenDetail = { detailDate = it }
+                        onOpenDetail = { detailDate = it },
+                        onDeleteRecord = { vm.deleteHistoryRecord(it) },
+                        onRestoreRecord = { vm.restoreHistoryRecord(it) },
+                        onUpdateNote = { id, note -> vm.updateHistoryNote(id, note) }
                     )
 
                     2 -> PlanListScreen(
@@ -249,6 +253,7 @@ private fun IncitusRoot(
             }
 
             if (!workoutRunning) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp
@@ -262,7 +267,7 @@ private fun IncitusRoot(
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                indicatorColor = palette.work(isDark).copy(alpha = 0.16f),
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -293,7 +298,10 @@ private fun IncitusRoot(
             HistoryDetailScreen(
                 date = date,
                 records = history,
-                onBack = { detailDate = null }
+                onBack = { detailDate = null },
+                onDeleteRecord = { vm.deleteHistoryRecord(it) },
+                onRestoreRecord = { vm.restoreHistoryRecord(it) },
+                onUpdateNote = { id, note -> vm.updateHistoryNote(id, note) }
             )
         }
 

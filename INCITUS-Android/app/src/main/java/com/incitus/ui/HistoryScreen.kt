@@ -1,6 +1,7 @@
 package com.incitus.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,16 +23,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,18 +53,23 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.repo.DateFormats
-import com.incitus.ui.theme.LocalIncitusPalette
-import com.incitus.ui.theme.LocalIsDarkTheme
+import com.incitus.ui.components.PageHeader
+import com.incitus.ui.theme.contentOn
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
 /** "今天"的刷新粒度:60s 足够覆盖跨零点,又不会造成无谓重组。 */
 private const val TODAY_REFRESH_INTERVAL_MS = 60_000L
+
+/** 训练备注最大长度,避免历史行被长文本撑开。 */
+internal const val MAX_NOTE_LENGTH = 80
 
 /**
  * 训练历史 + 打卡日历(F08 / F15 入口)。
@@ -62,11 +78,16 @@ private const val TODAY_REFRESH_INTERVAL_MS = 60_000L
 fun HistoryScreen(
     history: List<WorkoutHistoryEntity>,
     onOpenDetail: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDeleteRecord: (WorkoutHistoryEntity) -> Unit = {},
+    onRestoreRecord: (WorkoutHistoryEntity) -> Unit = {},
+    onUpdateNote: (Long, String?) -> Unit = { _, _ -> }
 ) {
-    val palette = LocalIncitusPalette.current
-    val isDark = LocalIsDarkTheme.current
-    val accent = palette.work(isDark)
+    val accent = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var pendingDelete by remember { mutableStateOf<WorkoutHistoryEntity?>(null) }
+    var noteTarget by remember { mutableStateOf<WorkoutHistoryEntity?>(null) }
 
     val trainedDates = remember(history) {
         history.mapNotNull { DateFormats.parse(it.date) }.toSet()
@@ -98,34 +119,34 @@ fun HistoryScreen(
         monthRecords.mapNotNull { DateFormats.parse(it.date) }.toSet()
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 24.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "训练历史",
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+        PageHeader(
+            eyebrow = "TRAINING JOURNAL",
+            title = "训练历史",
+            subtitle = "每一次坚持，都有迹可循。",
+            modifier = Modifier.padding(top = 24.dp)
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryTile("连续打卡", "$streak", "天", accent, Modifier.weight(1f))
-            SummaryTile("累计训练", "$totalMinutes", "分钟", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-            SummaryTile("总次数", "${history.size}", "次", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryTile("连续打卡", "$streak", "天", Modifier.weight(1f))
+            SummaryTile("累计训练", "$totalMinutes", "分钟", Modifier.weight(1f))
+            SummaryTile("总次数", "${history.size}", "次", Modifier.weight(1f))
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
 
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(16.dp)) {
@@ -209,7 +230,7 @@ fun HistoryScreen(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
 
         Text(
             text = "本月记录 · ${monthRecords.size} 次",
@@ -221,8 +242,9 @@ fun HistoryScreen(
 
         if (monthRecords.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -238,19 +260,131 @@ fun HistoryScreen(
                     Text(
                         text = "完成一次训练后会自动打卡",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
             monthRecords.forEach { record ->
-                HistoryRow(record = record, accent = accent, onClick = { onOpenDetail(record.date) })
+                HistoryRow(
+                    record = record,
+                    accent = accent,
+                    onClick = { onOpenDetail(record.date) },
+                    onDelete = { pendingDelete = record },
+                    onEditNote = { noteTarget = record }
+                )
                 Spacer(Modifier.height(8.dp))
             }
         }
 
-        Spacer(Modifier.height(100.dp))
+        Spacer(Modifier.height(32.dp))
     }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp)
+        )
+    }
+
+    pendingDelete?.let { record ->
+        HistoryDeleteDialog(
+            record = record,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onDeleteRecord(record)
+                scope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = "已删除 ${DateFormats.displayMonthDay(record.date)} 的训练记录",
+                        actionLabel = "撤销",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        onRestoreRecord(record)
+                    }
+                }
+            }
+        )
+    }
+
+    noteTarget?.let { record ->
+        HistoryNoteDialog(
+            record = record,
+            onDismiss = { noteTarget = null },
+            onSave = { note ->
+                onUpdateNote(record.id, note)
+                noteTarget = null
+            }
+        )
+    }
+}
+
+/** 删除前的二次确认;真正的删除由调用方执行,便于展示撤销条。 */
+@Composable
+internal fun HistoryDeleteDialog(
+    record: WorkoutHistoryEntity,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("删除这条训练记录?") },
+        text = {
+            Text(
+                "${DateFormats.displayMonthDay(record.date)} · " +
+                    "${record.durationSec / 60}分${record.durationSec % 60}秒\n" +
+                    "删除后可在底部提示条中撤销。"
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.semantics { contentDescription = "确认删除记录" }
+            ) {
+                Text("删除", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+/** 训练备注编辑对话框:留空保存即清除备注。 */
+@Composable
+internal fun HistoryNoteDialog(
+    record: WorkoutHistoryEntity,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit
+) {
+    var draft by rememberSaveable(record.id) { mutableStateOf(record.noteText ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("训练备注") },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(MAX_NOTE_LENGTH) },
+                singleLine = false,
+                maxLines = 3,
+                label = { Text("备注（最多 $MAX_NOTE_LENGTH 字）") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "训练备注输入" }
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(draft.trim().ifEmpty { null }) },
+                modifier = Modifier.semantics { contentDescription = "保存备注" }
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 
 @Composable
@@ -267,7 +401,7 @@ private fun DayCell(
         else -> Color.Transparent
     }
     val fg = when {
-        trained -> Color.White
+        trained -> contentOn(accent)
         isToday -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -308,34 +442,30 @@ private fun SummaryTile(
     title: String,
     value: String,
     unit: String,
-    accent: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 12.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = value,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent
-                )
-                Spacer(Modifier.width(2.dp))
-                Text(
-                    text = unit,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 3.dp)
-                )
-            }
-            Spacer(Modifier.height(2.dp))
+        Column(Modifier.padding(vertical = 18.dp, horizontal = 12.dp)) {
             Text(
                 text = title,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = value,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-1).sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = unit,
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -347,35 +477,38 @@ private fun SummaryTile(
 fun HistoryRow(
     record: WorkoutHistoryEntity,
     accent: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDelete: () -> Unit = {},
+    onEditNote: () -> Unit = {}
 ) {
+    val dateLabel = DateFormats.displayMonthDay(record.date)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
-                contentDescription = "${DateFormats.displayMonthDay(record.date)},时长 ${record.durationSec / 60} 分 ${record.durationSec % 60} 秒"
+                contentDescription = "$dateLabel,时长 ${record.durationSec / 60} 分 ${record.durationSec % 60} 秒"
             }
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
+                    .background(accent),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = DateFormats.parse(record.date)?.dayOfMonth?.toString() ?: "--",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = accent
+                    color = contentOn(accent)
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -389,20 +522,50 @@ fun HistoryRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = buildString {
-                        append(DateFormats.displayMonthDay(record.date))
+                        append(dateLabel)
                         append(" · ")
                         append("${record.durationSec / 60}分${record.durationSec % 60}秒")
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                record.noteText?.takeIf { it.isNotBlank() }?.let { note ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "备注：$note",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = "详情",
-                fontSize = 12.sp,
-                color = accent,
-                fontWeight = FontWeight.Medium
-            )
+            IconButton(
+                onClick = onEditNote,
+                modifier = Modifier.semantics {
+                    contentDescription = "编辑备注 $dateLabel"
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.semantics {
+                    contentDescription = "删除记录 $dateLabel"
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

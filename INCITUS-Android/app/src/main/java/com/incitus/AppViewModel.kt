@@ -7,12 +7,17 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.incitus.data.datastore.SettingsData
+import com.incitus.data.datastore.SettingsRepository
 import com.incitus.data.db.WorkoutHistoryEntity
 import com.incitus.data.db.WorkoutPlanEntity
 import com.incitus.data.repo.DateFormats
 import com.incitus.data.repo.IdListCodec
+import com.incitus.data.repo.PlanRepository
+import com.incitus.data.repo.WorkoutRepository
 import com.incitus.domain.AudioEngine
 import com.incitus.domain.Exercise
+import com.incitus.domain.ExerciseTiming
+import com.incitus.domain.ExerciseTimingCodec
 import com.incitus.domain.ExoAudioTrack
 import com.incitus.domain.ShareData
 import com.incitus.domain.ShareMotivation
@@ -22,10 +27,13 @@ import com.incitus.domain.WorkoutPhase
 import com.incitus.domain.WorkoutState
 import com.incitus.domain.WorkoutTiming
 import com.incitus.service.WorkoutService
+import com.incitus.service.WorkoutSessionBridge
 import com.incitus.service.formatWorkoutNotification
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,13 +50,21 @@ import kotlinx.coroutines.withContext
  *
  * UDF:UI 只发 intent,所有状态变更经 Domain / Repository 后回流到 [state]。
  */
-class AppViewModel(application: Application) : AndroidViewModel(application) {
+class AppViewModel internal constructor(
+    application: Application,
+    private val settingsRepo: SettingsRepository,
+    private val planRepo: PlanRepository,
+    private val workoutRepo: WorkoutRepository,
+    private val sessionBridge: WorkoutSessionBridge
+) : AndroidViewModel(application) {
 
-    private val container = (application as IncitusApp).container
-    private val settingsRepo = container.settingsRepository
-    private val planRepo = container.planRepository
-    private val workoutRepo = container.workoutRepository
-    private val sessionBridge = container.workoutSessionBridge
+    constructor(application: Application) : this(
+        application,
+        (application as IncitusApp).container.settingsRepository,
+        application.container.planRepository,
+        application.container.workoutRepository,
+        application.container.workoutSessionBridge
+    )
 
     private val _state = MutableStateFlow(WorkoutState())
     val state: StateFlow<WorkoutState> = _state.asStateFlow()
@@ -77,7 +93,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var audio: AudioEngine? = null
     private var collectJob: Job? = null
     private var audioReleaseJob: Job? = null
-    private var sessionStartedAt: Long = 0L
 
     init {
         sessionBridge.registerTogglePauseHandler { togglePause() }
@@ -121,8 +136,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ): List<Exercise> {
             if (planId <= 0L) return Workout.DEFAULT_EXERCISES
             val plan = allPlans.firstOrNull { it.id == planId } ?: return Workout.DEFAULT_EXERCISES
-            return Workout.fromIds(IdListCodec.decode(plan.exerciseIds))
-                .ifEmpty { Workout.DEFAULT_EXERCISES }
+            val timings = ExerciseTimingCodec.decode(plan.timingOverrides)
+            return ExerciseTimingCodec.apply(
+                Workout.fromIds(IdListCodec.decode(plan.exerciseIds)),
+                timings
+            ).ifEmpty { Workout.DEFAULT_EXERCISES }
         }
     }
 
@@ -157,7 +175,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         engine = newEngine
         _sessionPlan.value = newEngine.exercises
-        sessionStartedAt = System.currentTimeMillis()
+        val sessionStartedAt = System.currentTimeMillis()
         _lastShare.value = null
         newEngine.startSession()
         val initial = newEngine.snapshot()
@@ -184,12 +202,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     persisted = true
                     if (engine === newEngine) engine = null
                     // 只有全程未被"跳过"跨越动作段才算完整完成,避免连点跳过刷出完整记录
+                    scheduleAudioRelease(sessionAudio)
                     persistCompletion(
+                        startedAt = sessionStartedAt,
                         tick = tick,
                         plan = newEngine.exercises,
                         completedAll = newEngine.skippedExerciseCount == 0
                     )
-                    scheduleAudioRelease(sessionAudio)
                 }
             }
         }
@@ -276,7 +295,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    private suspend fun persistCompletion(
+    internal suspend fun persistCompletion(
+        startedAt: Long,
         tick: WorkoutState,
         plan: List<Exercise>,
         completedAll: Boolean
@@ -284,7 +304,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         withContext(NonCancellable) {
             runCatching {
                 workoutRepo.recordCompletion(
-                    startedAt = sessionStartedAt,
+                    startedAt = startedAt,
                     duration = tick.totalElapsed,
                     completedAll = completedAll
                 )
@@ -292,10 +312,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e(TAG, "Failed to persist workout completion", e)
             }
         }
+        // 已完成的历史写入不因 UI 离开丢失;被取消的旧会话不能再覆盖新会话的卡片。
+        currentCoroutineContext().ensureActive()
         val schedule = WorkoutTiming.buildSchedule(plan)
         _lastShare.value = ShareData(
-            date = DateFormats.of(sessionStartedAt),
-            startTime = DateFormats.timeOf(sessionStartedAt),
+            date = DateFormats.of(startedAt),
+            startTime = DateFormats.timeOf(startedAt),
             durationSec = tick.totalElapsed,
             completedAll = completedAll,
             motivation = ShareMotivation.pick(),
@@ -304,6 +326,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             restCount = schedule.count { it.phase == WorkoutPhase.REST },
             styleSeed = kotlin.random.Random.nextInt(0, 1_000_000)
         )
+    }
+
+    // ------------------------------------------------------------ 历史管理
+
+    /** 删除单条训练记录;UI 层负责确认与撤销提示。 */
+    fun deleteHistoryRecord(record: WorkoutHistoryEntity) {
+        viewModelScope.launch {
+            runCatching {
+                workoutRepo.deleteRecord(record.id)
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to delete history record ${record.id}", e)
+            }
+        }
+    }
+
+    /** 撤销删除:按原 id 恢复记录。 */
+    fun restoreHistoryRecord(record: WorkoutHistoryEntity) {
+        viewModelScope.launch {
+            runCatching {
+                workoutRepo.restoreRecord(record)
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to restore history record ${record.id}", e)
+            }
+        }
+    }
+
+    /** 更新训练备注;空白输入按清空处理。 */
+    fun updateHistoryNote(id: Long, note: String?) {
+        val normalized = note?.trim()?.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            runCatching {
+                workoutRepo.updateNote(id, normalized)
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to update note for history record $id", e)
+            }
+        }
     }
 
     // ------------------------------------------------------------ 设置
@@ -339,23 +397,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * 新建或更新计划。
      *
-     * 更新走 [PlanRepository.updatePlan] 单事务,避免"改了名字但动作表没换"的半更新状态;
+     * 更新走 [PlanRepository.updatePlan] 单条 SQL,避免"改了名字但动作表没换"的半更新状态;
      * 失败时回调 [onError],由编辑器复位保存按钮,不再永久卡在 `isSaving`。
      */
     fun savePlan(
         planId: Long,
         name: String,
         exerciseIds: List<Int>,
+        timings: Map<Int, ExerciseTiming> = emptyMap(),
         onSaved: () -> Unit = {},
         onError: (Throwable) -> Unit = {}
     ) {
         viewModelScope.launch {
             runCatching {
                 if (planId <= 0L) {
-                    val newId = planRepo.createPlan(name, exerciseIds)
+                    val newId = planRepo.createPlan(name, exerciseIds, timings)
                     settingsRepo.setPreferredPlanId(newId)
                 } else {
-                    planRepo.updatePlan(planId, name, exerciseIds)
+                    planRepo.updatePlan(planId, name, exerciseIds, timings)
                 }
             }.onSuccess {
                 onSaved()

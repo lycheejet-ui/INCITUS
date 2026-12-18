@@ -2,7 +2,6 @@ package com.incitus
 
 import android.app.Application
 import android.content.Context
-import androidx.room.withTransaction
 import com.incitus.data.db.AppDatabase
 import com.incitus.data.datastore.SettingsRepository
 import com.incitus.data.repo.PlanRepository
@@ -18,10 +17,7 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.get(context)
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val workoutRepository: WorkoutRepository = WorkoutRepositoryImpl(database.historyDao())
-    val planRepository: PlanRepository = PlanRepositoryImpl(
-        dao = database.planDao(),
-        inTransaction = { block -> database.withTransaction { block() } }
-    )
+    val planRepository: PlanRepository = PlanRepositoryImpl(database.planDao())
     val workoutSessionBridge: WorkoutSessionBridge = WorkoutSessionBridge()
 }
 

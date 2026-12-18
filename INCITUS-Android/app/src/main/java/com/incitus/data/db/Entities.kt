@@ -1,5 +1,6 @@
 package com.incitus.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -26,7 +27,13 @@ data class WorkoutPlanEntity(
     val planName: String,
     val exerciseIds: String,
     val totalSec: Int,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * 单动作时长覆盖,格式见 [com.incitus.domain.ExerciseTimingCodec]。
+     * 空字符串表示沿用默认 30s 动作 / 15s 休息节奏,兼容 v1 数据。
+     */
+    @ColumnInfo(defaultValue = "''")
+    val timingOverrides: String = ""
 )
 
 /**
