@@ -30,7 +30,7 @@
 ### 验证
 
 - `testDebugUnitTest`：116/116；`connectedDebugAndroidTest`：34/34。
-- 分享导出新增两条像素级用例：`ShareCardStorageTest` 验证合成逻辑，`ShareCardExportTest` 用真实 `graphicsLayer.record` + `clip(RoundedCornerShape)` 抓帧验证「四角透明 → 导出后不透明黑」，同时确认卡片本体颜色未被底板覆盖。
+- 分享导出新增两条像素级用例：`ShareCardStorageTest` 验证合成逻辑，`ShareCardExportTest` 用 28dp 圆角 Canvas 绘制卡片位图验证「四角透明 → 导出后不透明黑」，同时确认卡片本体颜色未被底板覆盖。
 - Issue #5 新增 `ExerciseTimingTest`（编解码、夹取、自定义动作/休息时长、785s 兼容）、`PlanRepositoryTest` 覆盖用例、Room v1→v2 迁移保行测试、历史删除/恢复/备注往返测试，以及删除确认/撤销、备注编辑、自定义时长保存三条 Compose UI 用例。
 - `ExerciseVideoAssetsTest` 校验 17 个 MP4 随 APK 打包且非空；模拟器逐动作运行 17 个动作无 ExoPlayer/MediaCodec 错误，连续两帧卡片区域像素变化确认视频在播放；移出视频资源构建基线包后卡片区域帧差为 0，确认静态图兜底生效且计时不中断。
 - 视频体积实测（R8 Release）：APK 3,672,023 → 6,404,121 字节（+2,732,098，约 +2.61 MiB）；AAB 6,926,189 → 9,634,294 字节（+2,708,105）。
